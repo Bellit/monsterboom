@@ -24,7 +24,11 @@ const THROW_DIST = 3;
 const SHIELD_INVULN = 1.5;
 const CURSE_TIME = 10;
 const POWER_CHANCE = 0.38;
-const RAIN_INTERVAL = 0.4;
+/** Batalla: la lluvia de bombas empieza cuando quedan estos segundos y la ronda acaba en 0. */
+export const RAIN_WINDOW = 30;
+/** Segundos entre bombas al empezar la lluvia y al final (cada vez caen más). */
+const RAIN_INTERVAL_START = 0.6;
+const RAIN_INTERVAL_END = 0.1;
 const RAIN_FUSE = 1.6;
 const END_DELAY = 1.4;
 const START_DELAY = 3;
@@ -100,6 +104,8 @@ export class Game {
   /** Id del ganador, o -1 si es empate. Válido cuando phase === 'over'. */
   winner = -1;
   private endTimer = 0;
+  /** Duración de la ronda (segundos), para saber cuándo empieza la lluvia. */
+  private readonly roundTime: number;
   private rainTimer = 0;
   private nextBombId = 1;
   private readonly powerChance: number;
@@ -145,6 +151,7 @@ export class Game {
     this.flames = new Float32Array(n);
     this.flameMask = new Uint8Array(n);
     this.timeLeft = cfg.roundTime;
+    this.roundTime = cfg.roundTime;
     this.startTimer = cfg.startDelay ?? START_DELAY;
     this.phase = this.startTimer > 0 ? 'starting' : 'playing';
     this.powerChance = cfg.powerChance ?? (cfg.story ? STORY_POWER_CHANCE : POWER_CHANCE);
@@ -298,10 +305,18 @@ export class Game {
     if (this.phase === 'playing') {
       const before = this.timeLeft;
       this.timeLeft = Math.max(0, this.timeLeft - dt);
-      if (before > 0 && this.timeLeft === 0) this.events.push({ type: this.mode === 'story' ? 'hunters' : 'rainStart' });
-      if (this.timeLeft === 0) {
-        if (this.mode === 'story') this.updateHunters(dt);
-        else this.updateRain(dt);
+      if (this.mode === 'story') {
+        if (before > 0 && this.timeLeft === 0) this.events.push({ type: 'hunters' });
+        if (this.timeLeft === 0) this.updateHunters(dt);
+      } else {
+        const rainAt = Math.min(RAIN_WINDOW, this.roundTime);
+        if (before > rainAt && this.timeLeft <= rainAt) this.events.push({ type: 'rainStart' });
+        if (this.timeLeft <= rainAt) this.updateRain(dt, rainAt);
+        // Se acaba el tiempo: la ronda termina (empate si queda más de uno).
+        if (this.timeLeft === 0) {
+          this.phase = 'ending';
+          this.endTimer = END_DELAY;
+        }
       }
     }
 
@@ -603,16 +618,21 @@ export class Game {
     }
   }
 
-  private updateRain(dt: number): void {
+  /** Lluvia de bombas: cada vez más seguida a medida que se acaba el tiempo. */
+  private updateRain(dt: number, window: number): void {
     this.rainTimer -= dt;
     if (this.rainTimer > 0) return;
-    this.rainTimer = RAIN_INTERVAL;
-    for (let tries = 0; tries < 25; tries++) {
-      const x = 1 + this.rng.int(this.w - 2);
-      const y = 1 + this.rng.int(this.h - 2);
-      if (this.tiles[this.idx(x, y)] === TILE.Empty && !this.bombAt(x, y)) {
-        this.addBomb(-1, x, y, 2, RAIN_FUSE);
-        return;
+    const p = 1 - this.timeLeft / window; // 0 al empezar, 1 al final
+    this.rainTimer = RAIN_INTERVAL_START + (RAIN_INTERVAL_END - RAIN_INTERVAL_START) * p;
+    const count = p < 0.5 ? 1 : 2;
+    for (let n = 0; n < count; n++) {
+      for (let tries = 0; tries < 25; tries++) {
+        const x = 1 + this.rng.int(this.w - 2);
+        const y = 1 + this.rng.int(this.h - 2);
+        if (this.tiles[this.idx(x, y)] === TILE.Empty && !this.bombAt(x, y)) {
+          this.addBomb(-1, x, y, 2, RAIN_FUSE);
+          break;
+        }
       }
     }
   }

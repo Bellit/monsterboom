@@ -370,3 +370,50 @@ button:hover { filter: brightness(1.1); }
   #menu-form { gap: 0.3rem 0.5rem; padding: 0.45rem 0.7rem; }
   #menu-form label { gap: 0.1rem; }
 }
+
+/* ---------- Demostración ---------- */
+button.link {
+  min-height: 36px;
+  padding: 0 0.6rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.link:hover { color: var(--text); }
+#demo-badge {
+  position: fixed;
+  left: 50%;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 5;
+  margin: 0;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.55);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#demo-badge[hidden] { display: none; }
+
+/* ---------- Firma del autor (colores de la marca DBellido) ---------- */
+.signature { margin: 0.2rem 0 0; font-size: 13px; }
+.signature a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  text-decoration: none;
+  border-radius: 6px;
+}
+.signature a:hover span { color: var(--text); }
+.signature a:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.signature svg { width: 22px; height: 22px; flex: none; }
+.signature .px-d { fill: var(--text); }
+.signature .px-b { fill: #b4a5ff; }
+.signature b { font-weight: 700; color: #f5b544; }

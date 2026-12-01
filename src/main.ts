@@ -119,12 +119,16 @@ function scene(): BattleScene {
 }
 
 function enterGame(data: Parameters<BattleScene['init']>[0]): void {
-  if (isTouch()) enterFullscreen();
+  const demo = !!data.settings.demo;
+  stopIdle();
+  if (isTouch() && !demo) enterFullscreen();
   show(menu, false);
   show(resultScreen, false);
   show(pauseScreen, false);
-  show(touch, true);
+  show(touch, !demo);
+  show(demoBadge, demo);
   document.body.classList.add('in-game');
+  document.body.classList.toggle('demo', demo);
   document.body.classList.remove('paused');
   controls.enabled = true;
   if (phaser.scene.isActive('battle') || phaser.scene.isPaused('battle')) scene().scene.restart(data);
@@ -136,6 +140,54 @@ const hooks = { controls, onRoundOver, onStoryOver };
 function startMatch(settings: MatchSettings): void {
   current = settings;
   enterGame({ settings, wins: new Array(settings.players).fill(0), round: 1, hooks });
+}
+
+// ---------- Demostración ----------
+// Ocho monstruos manejados por la IA, una ronda en cada mapa. Arranca con el botón del menú,
+// con ?demo en la dirección (?demo=ice para fijar un mapa; con &limpio no sale el aviso y con
+// &tiempo=40 la ronda dura 40 s, para grabar la lluvia sin esperar)
+// o sola si el menú se queda quieto un rato. Cualquier tecla, clic o toque vuelve al menú.
+
+const DEMO_MAPS: MapId[] = ['classic', 'portals', 'factory', 'ice'];
+const params = new URLSearchParams(location.search);
+const demoMap = DEMO_MAPS.find((m) => m === params.get('demo'));
+const demoTime = Math.min(180, Math.max(31, Number(params.get('tiempo')) || 90));
+let demoTurn = 0;
+const demoBadge = $('demo-badge');
+if (params.has('limpio')) demoBadge.remove();
+
+function startDemo(): void {
+  const map = demoMap ?? DEMO_MAPS[demoTurn++ % DEMO_MAPS.length];
+  startMatch({
+    players: 8, difficulty: 'hard', roundsToWin: 1, roundTime: demoTime, map,
+    skin: Math.floor(Math.random() * MONSTERS.length), demo: true,
+  });
+}
+
+function leaveDemo(e: Event): void {
+  if (!current?.demo || menu.hidden === false) return;
+  e.preventDefault();
+  toMenu();
+}
+window.addEventListener('pointerdown', leaveDemo);
+window.addEventListener('keydown', leaveDemo);
+
+// En el menú, si nadie toca nada en 45 s, empieza la demostración.
+const IDLE_MS = 45_000;
+let idleTimer: number | undefined;
+function stopIdle(): void {
+  clearTimeout(idleTimer);
+}
+function armIdle(): void {
+  stopIdle();
+  idleTimer = window.setTimeout(() => {
+    if (!menu.hidden && document.visibilityState === 'visible') startDemo();
+  }, IDLE_MS);
+}
+for (const ev of ['pointerdown', 'keydown', 'change']) {
+  window.addEventListener(ev, () => {
+    if (!menu.hidden) armIdle();
+  });
 }
 
 // ---------- Modo historia ----------
@@ -312,9 +364,19 @@ storyNew.addEventListener('click', () => {
 function onRoundOver(winner: number, wins: number[], settings: MatchSettings, next: () => void): void {
   const champion = wins.findIndex((w) => w >= settings.roundsToWin);
   const skins = skinsFor(settings.skin, wins.length);
-  const name = (id: number) => (id === 0 ? 'Tú' : MONSTERS[skins[id]].name);
+  const name = (id: number) => (id === 0 && !settings.demo ? 'Tú' : MONSTERS[skins[id]].name);
   resultActions.replaceChildren();
   resultTitle.style.color = winner >= 0 ? cssColor(MONSTERS[skins[winner]].color) : '';
+
+  if (settings.demo) {
+    resultTitle.textContent = winner < 0 ? 'Empate' : `¡Gana ${name(winner)}!`;
+    resultText.textContent = '';
+    show(resultScreen, true);
+    setTimeout(() => {
+      if (current?.demo && !resultScreen.hidden) startDemo();
+    }, 2600);
+    return;
+  }
 
   if (champion >= 0) {
     controls.enabled = false;
@@ -355,6 +417,10 @@ function button(label: string, onClick: () => void, primary = false): HTMLButton
 function toMenu(): void {
   clearTimeout(storyTimer);
   run = null;
+  current = current?.demo ? null : current;
+  show(demoBadge, false);
+  document.body.classList.remove('demo');
+  armIdle();
   refreshMenu();
   controls.enabled = false;
   controls.reset();
@@ -378,7 +444,10 @@ function setPaused(on: boolean): void {
   if (on) $('resume').focus();
 }
 
-controls.onPause = () => setPaused(!scene()?.paused);
+controls.onPause = () => {
+  if (current?.demo) return; // en la demostración, Esc ya vuelve al menú
+  setPaused(!scene()?.paused);
+};
 
 $('menu-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -396,6 +465,7 @@ $('menu-form').addEventListener('submit', (e) => {
     skin,
   });
 });
+$('demo').addEventListener('click', startDemo);
 $('resume').addEventListener('click', () => setPaused(false));
 $('quit').addEventListener('click', toMenu);
 $('touch-pause').addEventListener('click', () => setPaused(true));
@@ -454,3 +524,6 @@ document.addEventListener('keydown', (e) => {
 });
 
 show(touch, false);
+
+if (params.has('demo')) startDemo();
+else armIdle();

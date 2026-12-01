@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { Game, STEP, type PlayerStats } from '../core/game';
+import { Game, RAIN_WINDOW, STEP, type PlayerStats } from '../core/game';
 import { WORLDS, levelAt, levelLabel, type StoryPos } from '../core/story';
 import { paintEnemy } from '../render/enemies';
 import { THEMES, drawIce, type ThemeArt } from '../render/themes';
@@ -20,6 +20,8 @@ export interface MatchSettings {
   map: MapId;
   /** Monstruo elegido por el jugador (índice en MONSTERS). */
   skin: number;
+  /** Demostración: todos los monstruos los lleva la IA y se ve el mapa entero. */
+  demo?: boolean;
 }
 
 export interface MatchHooks {
@@ -163,6 +165,11 @@ export class BattleScene extends Phaser.Scene {
     super('battle');
   }
 
+  /** Hay una persona jugando (el jugador 0). En la demostración, no. */
+  private get human(): boolean {
+    return !this.data_.settings.demo;
+  }
+
   init(data: SceneData): void {
     this.data_ = data;
     this.acc = 0;
@@ -189,7 +196,7 @@ export class BattleScene extends Phaser.Scene {
     this.skins = story
       ? [MONSTERS[story.skin]]
       : skinsFor(settings.skin, this.match.players.length).map((i) => MONSTERS[i]);
-    this.bots = this.match.players.slice(1).map((p) => new BotBrain(p.id, settings.difficulty));
+    this.bots = this.match.players.slice(this.human ? 1 : 0).map((p) => new BotBrain(p.id, settings.difficulty));
     this.data_.hooks.controls.reset();
 
     const mapW = this.match.w * T;
@@ -220,7 +227,7 @@ export class BattleScene extends Phaser.Scene {
     this.cameras.main.ignore(this.uiLayer);
     this.uiCam.ignore(this.worldLayer);
     const savedView = localStorage.getItem(VIEW_KEY);
-    this.closeView = savedView ? savedView === 'close' : isTouch();
+    this.closeView = this.human && (savedView ? savedView === 'close' : isTouch());
     this.applyLayout();
     window.addEventListener('resize', this.onResize);
     this.events.once('shutdown', () => window.removeEventListener('resize', this.onResize));
@@ -248,7 +255,7 @@ export class BattleScene extends Phaser.Scene {
     this.time_ += dt;
     const controls = this.data_.hooks.controls;
     while (this.acc >= STEP) {
-      const inputs: PlayerInput[] = [controls.read()];
+      const inputs: PlayerInput[] = this.human ? [controls.read()] : [];
       for (const b of this.bots) inputs[b.id] = b.update(this.match, STEP);
       this.match.step(inputs);
       this.acc -= STEP;
@@ -274,7 +281,7 @@ export class BattleScene extends Phaser.Scene {
       const { settings, wins, round, hooks } = this.data_;
       const w = wins.slice();
       if (this.match.winner >= 0) w[this.match.winner]++;
-      if (this.match.winner === 0) sfx.win();
+      if (this.match.winner === 0 && this.human) sfx.win();
       hooks.onRoundOver(this.match.winner, w, settings, () => {
         this.scene.restart({ settings, wins: w, round: round + 1, hooks });
       });
@@ -306,7 +313,7 @@ export class BattleScene extends Phaser.Scene {
       case 'pickup': {
         const good = e.power !== POWER.Curse;
         this.burst(px(e.x), py(e.y), good ? [0xffffff, 0xffe066] : [C.curse, 0x000000], 10, 120, 0.6, -200);
-        if (e.player === 0) {
+        if (e.player === 0 && this.human) {
           this.floatText(px(e.x), py(e.y) - 20, POWER_LABELS[e.power], good ? '#ffe066' : '#d9a6ff');
         }
         if (good) sfx.pickup();
@@ -410,7 +417,7 @@ export class BattleScene extends Phaser.Scene {
           life: 0.35, max: 0.35, color: Math.random() < 0.5 ? 0xffffff : 0xcfefff, size: 2 + Math.random() * 2, gravity: 260,
         });
       }
-      if (i === 0) {
+      if (i === 0 && this.human) {
         if (sliding && !this.wasSliding) sfx.slide();
         this.wasSliding = sliding;
       }
@@ -727,7 +734,7 @@ export class BattleScene extends Phaser.Scene {
       g.fillStyle(C.shield, 0.12).fillCircle(cx, cy + 2, r * 1.35);
     }
     // marcador del jugador humano
-    if (id === 0 && p.alive) {
+    if (id === 0 && p.alive && this.human) {
       const ay = cy - r * 1.45 + Math.sin(this.time_ * 6) * 2;
       g.fillStyle(0xffffff).fillTriangle(cx - 6, ay - 6, cx + 6, ay - 6, cx, ay + 2);
     }
@@ -873,9 +880,11 @@ export class BattleScene extends Phaser.Scene {
     g.clear();
 
     const t = Math.ceil(game.timeLeft);
-    const rain = game.timeLeft <= 0;
-    this.timerText.setText(rain ? (story ? '¡YA!' : '¡LLUVIA!') : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
-    this.timerText.setColor(rain ? '#ff6a6a' : t <= 15 ? '#ffd84a' : '#ffffff');
+    // Historia: a 0 salen los cazadores. Batalla: los últimos segundos son de lluvia y en 0 se acaba.
+    const hunters = !!story && game.timeLeft <= 0;
+    const rain = !story && game.timeLeft <= Math.min(RAIN_WINDOW, this.data_.settings.roundTime);
+    this.timerText.setText(hunters ? '¡YA!' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
+    this.timerText.setColor(hunters || rain ? '#ff6a6a' : story && t <= 15 ? '#ffd84a' : '#ffffff');
     this.roundText.setText(story
       ? `MUNDO ${levelLabel(story.pos).toUpperCase()}`
       : `RONDA ${this.data_.round} · GANA CON ${this.data_.settings.roundsToWin}`);
@@ -900,7 +909,8 @@ export class BattleScene extends Phaser.Scene {
         });
       }
       this.statsText.setOrigin(0.5, 0).setPosition(W - gw / 2, 74 * u)
-        .setText(`💣 ${me.maxBombs}\n🔥 ${me.range}\n⚡ ${me.speedLv}${extras ? '\n' + extras : ''}`);
+        .setText(`💣 ${me.maxBombs}\n🔥 ${me.range}\n⚡ ${me.speedLv}${extras ? '\n' + extras : ''}`)
+        .setVisible(this.human);
       return;
     }
 
@@ -910,7 +920,8 @@ export class BattleScene extends Phaser.Scene {
     this.timerText.setPosition(W / 2, 22 * u);
     this.roundText.setPosition(W / 2, 45 * u);
     this.statsText.setOrigin(1, 0.5).setPosition(W - 12 * u, hud / 2)
-      .setText(`💣${me.maxBombs}  🔥${me.range}  ⚡${me.speedLv}  ${extras}`);
+      .setText(`💣${me.maxBombs}  🔥${me.range}  ⚡${me.speedLv}  ${extras}`)
+      .setVisible(this.human); // en la demostración no hay «mis» mejoras
     if (story) {
       this.winTexts[0].setOrigin(0, 0.5).setPosition(14 * u, hud / 2).setAlign('left')
         .setText(`❤ ${story.lives}   ★ ${story.score + game.score}   👾 ${game.aliveEnemies()}`).setAlpha(1);
@@ -929,7 +940,7 @@ export class BattleScene extends Phaser.Scene {
     const u = this.u;
     g.fillStyle(this.skins[i].color, alive ? 1 : 0.3).fillCircle(x, y, 9 * u);
     if (!alive) g.lineStyle(2 * u, 0xffffff, 0.7).lineBetween(x - 6 * u, y - 6 * u, x + 6 * u, y + 6 * u);
-    if (i === 0) g.lineStyle(2 * u, 0xffffff).strokeCircle(x, y, 11 * u);
+    if (i === 0 && this.human) g.lineStyle(2 * u, 0xffffff).strokeCircle(x, y, 11 * u);
   }
 }
 

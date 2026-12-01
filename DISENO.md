@@ -37,7 +37,7 @@ Juego web de acción en cuadrícula con bombas, protagonizado por monstruos. Per
 ## Modo batalla
 - De **2 a 8 jugadores**, configurable. El tamaño del mapa crece con el número de jugadores.
 - Partida **por rondas** (al mejor de 3 o 5, configurable). Gana la ronda el último en pie.
-- Al acabarse el tiempo de la ronda: **lluvia de bombas** al azar por el mapa.
+- En los **últimos 30 segundos**, **lluvia de bombas** al azar por el mapa, cada vez más seguida. Al llegar a 0 se acaba la ronda (empate si queda más de uno).
 - IA con **3 niveles de dificultad** (fácil, normal, difícil), elegible por rival.
 - **Varios mapas** con elementos especiales a juego con los monstruos (portales por parejas, cintas, hielo, lápidas…), además de uno clásico.
 

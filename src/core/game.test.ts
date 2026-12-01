@@ -363,3 +363,43 @@ describe('ronda', () => {
     }
   });
 });
+
+describe('lluvia de bombas (batalla)', () => {
+  const quiet = (g: Game, secs: number) => {
+    const steps = Math.round(secs / STEP);
+    let rain = false;
+    for (let i = 0; i < steps && g.phase !== 'over'; i++) {
+      g.step([{ dir: 0, bomb: false }, { dir: 0, bomb: false }]);
+      if (g.events.some((e) => e.type === 'rainStart')) rain = true;
+      g.events.length = 0;
+    }
+    return rain;
+  };
+  const bigMap = () => new Game({ players: 2, seed: 3, roundTime: 60, map: 'classic', startDelay: 0, powerChance: 0 });
+
+  it('no llueve antes de los últimos 30 segundos', () => {
+    const g = bigMap();
+    expect(quiet(g, 29)).toBe(false);
+    expect(g.bombs.length).toBe(0);
+  });
+
+  it('empieza a llover cuando quedan 30 segundos', () => {
+    const g = bigMap();
+    quiet(g, 29.5);
+    expect(quiet(g, 1)).toBe(true);
+    expect(g.timeLeft).toBeLessThanOrEqual(30);
+  });
+
+  it('la ronda se acaba al llegar a 0', () => {
+    const g = bigMap();
+    // los dos jugadores, quietos en sus esquinas: o los pilla la lluvia o se acaba el tiempo
+    let t = 0;
+    while (g.phase !== 'over' && t < 70) {
+      g.step([{ dir: 0, bomb: false }, { dir: 0, bomb: false }]);
+      g.events.length = 0;
+      t += STEP;
+    }
+    expect(g.phase).toBe('over');
+    expect(t).toBeLessThan(60 + 2);
+  });
+});
