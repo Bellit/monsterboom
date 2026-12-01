@@ -1,4 +1,5 @@
 import { FUSE, type Game } from './game';
+import { Rng } from './rng';
 import { DIRS, DX, DY, FLOOR, NO_INPUT, POWER, TILE, type Difficulty, type Dir, type Player, type PlayerInput } from './types';
 
 interface AiParams {
@@ -60,26 +61,61 @@ export function dangerMap(g: Game): Float32Array {
   return d;
 }
 
+/** Qué jugadores de cada partida lleva la CPU (cada bot se apunta al pensar). */
+const BOTS = new WeakMap<Game, Set<number>>();
+
+/** Segundos que un bot evita a otro bot con el que ha coincidido en la misma casilla. */
+const SEPARATE_TIME = 1.4;
+
 export class BotBrain {
   private readonly p: AiParams;
-  private reactTimer = 0;
-  private rethinkTimer = 0;
+  /**
+   * Azar propio de cada bot: su orden de direcciones, sus desfases y sus
+   * desempates. Así dos bots en la misma situación no deciden exactamente lo mismo.
+   */
+  private readonly rng: Rng;
+  private readonly dirs: Dir[];
+  private reactTimer: number;
+  private rethinkTimer: number;
+  /** Bots a los que está evitando (compartían casilla) y durante cuánto. */
+  private avoid = new Set<number>();
+  private avoidTimer = 0;
+  /** Refugio elegido al huir (se mantiene mientras siga siendo seguro). */
+  private fleeGoal = -1;
   private goal = -1;
   private wantsBombAtGoal = false;
   private lastDir: Dir = 0;
   /** Acaba de poner una bomba para lanzarla en el siguiente paso. */
   private throwNext = false;
 
-  constructor(readonly id: number, difficulty: Difficulty) {
+  constructor(readonly id: number, difficulty: Difficulty, seed = (id + 1) * 2654435761) {
     this.p = PARAMS[difficulty];
+    this.rng = new Rng(seed);
+    // Orden de direcciones propio (desempata los caminos igual de cortos).
+    this.dirs = [...DIRS];
+    for (let i = this.dirs.length - 1; i > 0; i--) {
+      const j = this.rng.int(i + 1);
+      [this.dirs[i], this.dirs[j]] = [this.dirs[j], this.dirs[i]];
+    }
+    // Temporizadores desfasados: los bots no piensan todos en el mismo paso.
+    this.reactTimer = this.rng.next() * this.p.reaction;
+    this.rethinkTimer = this.rng.next() * this.p.rethink;
   }
 
   update(g: Game, dt: number): PlayerInput {
     const me = g.players[this.id];
     if (!me.alive || g.phase === 'over') return NO_INPUT;
 
+    let bots = BOTS.get(g);
+    if (!bots) BOTS.set(g, (bots = new Set()));
+    bots.add(this.id);
+
     this.reactTimer -= dt;
     this.rethinkTimer -= dt;
+    if (this.avoidTimer > 0) {
+      this.avoidTimer -= dt;
+      if (this.avoidTimer <= 0) this.avoid.clear();
+    }
     if (this.throwNext) {
       this.throwNext = false;
       return { dir: 0, bomb: true };
@@ -92,12 +128,24 @@ export class BotBrain {
     const cur = g.idx(cx, cy);
     const speed = g.speedOf(me);
 
+    // ¿Otro bot en mi casilla? Durante un rato, alejarme de él en vez de perseguirlo.
+    for (const q of g.players) {
+      if (q.id === me.id || !q.alive || !bots.has(q.id) || this.avoid.has(q.id)) continue;
+      const [qx, qy] = g.tileOf(q);
+      if (qx === cx && qy === cy) {
+        this.avoid.add(q.id);
+        this.avoidTimer = SEPARATE_TIME * (0.8 + this.rng.next() * 0.4);
+        this.goal = -1; // replantear ya
+      }
+    }
+
     // 1. Si estoy en peligro, huir a la casilla segura más cercana.
     if (danger[cur] < Infinity) {
       this.goal = -1;
       const step = this.flee(g, cur, danger, speed);
       return this.go(g, me, step);
     }
+    this.fleeGoal = -1;
 
     // 2a. Con guante: poner y lanzar a un rival que está a 3-4 casillas en línea.
     if (me.throw && this.p.hunt >= 0.8 && g.canPlaceBomb(me) && g.rng.next() < this.p.bombProb * 0.5) {
@@ -127,8 +175,9 @@ export class BotBrain {
 
     // 4. Elegir objetivo y avanzar hacia él por casillas seguras.
     if (this.goal < 0 || this.goal === cur || this.rethinkTimer <= 0) {
-      this.rethinkTimer = this.p.rethink;
-      this.chooseGoal(g, me, cur, danger);
+      this.rethinkTimer = this.p.rethink * (0.8 + this.rng.next() * 0.4);
+      if (this.avoid.size > 0) this.chooseAwayGoal(g, me, cur, danger);
+      else this.chooseGoal(g, me, cur, danger);
     }
     const step = this.goal >= 0 ? this.pathStep(g, cur, this.goal, danger) : -1;
     if (step < 0) this.goal = -1;
@@ -176,7 +225,7 @@ export class BotBrain {
       const k = queue[qi];
       const x = k % g.w;
       const y = Math.floor(k / g.w);
-      for (const d of DIRS) {
+      for (const d of this.dirs) {
         const nx = x + DX[d];
         const ny = y + DY[d];
         if (!g.inBounds(nx, ny)) continue;
@@ -199,10 +248,28 @@ export class BotBrain {
 
   private flee(g: Game, cur: number, danger: Float32Array, speed: number): number {
     const m = this.p.margin;
-    const { order, parent } = this.bfs(g, cur, (k, d) => danger[k] > (d + 0.6) / speed + m);
-    for (const k of order) {
-      if (danger[k] === Infinity) return this.firstStep(parent, cur, k);
+    const { order, parent, dist } = this.bfs(g, cur, (k, d) => danger[k] > (d + 0.6) / speed + m);
+    // Mantener el refugio elegido mientras siga a salvo y alcanzable: si se
+    // sorteara en cada paso, el bot cambiaría de idea sin parar y se quedaría temblando.
+    if (this.fleeGoal >= 0 && this.fleeGoal !== cur && danger[this.fleeGoal] === Infinity && dist[this.fleeGoal] >= 0) {
+      return this.firstStep(parent, cur, this.fleeGoal);
     }
+    // Entre las casillas seguras igual de cercanas, una al azar (no siempre la primera).
+    let nearest = -1;
+    const ties: number[] = [];
+    for (const k of order) {
+      if (danger[k] !== Infinity) continue;
+      if (nearest < 0) nearest = dist[k];
+      if (dist[k] > nearest) break; // el BFS va por distancia: ya no hay más empates
+      ties.push(k);
+    }
+    // Si comparto casilla con otro bot, preferir las que me alejan de él.
+    const pool = this.avoid.size > 0 ? this.awayFromAvoided(g, ties) : ties;
+    if (pool.length > 0) {
+      this.fleeGoal = pool[this.rng.int(pool.length)];
+      return this.firstStep(parent, cur, this.fleeGoal);
+    }
+    this.fleeGoal = -1;
     // Sin escapatoria: alejarse lo que se pueda.
     let best = cur;
     for (const k of order) if (danger[k] > danger[best]) best = k;
@@ -232,9 +299,18 @@ export class BotBrain {
     return 0;
   }
 
+  /**
+   * ¿Algún rival al alcance de una bomba puesta en (x, y)? No cuenta a quien
+   * está en esa misma casilla: ahí la bomba también te pilla a ti, y perseguir
+   * a alguien hasta su casilla es lo que dejaba a dos bots pegados.
+   */
   private enemyInBlast(g: Game, me: Player, x: number, y: number): boolean {
     const tiles = new Set(blastTiles(g, x, y, me.range));
-    return g.players.some((q) => q.alive && q.id !== me.id && tiles.has(g.idx(...g.tileOf(q))));
+    return g.players.some((q) => {
+      if (!q.alive || q.id === me.id || this.avoid.has(q.id)) return false;
+      const [qx, qy] = g.tileOf(q);
+      return !(qx === x && qy === y) && tiles.has(g.idx(qx, qy));
+    });
   }
 
   private softInBlast(g: Game, me: Player, x: number, y: number): boolean {
@@ -279,6 +355,45 @@ export class BotBrain {
     }
     this.goal = best;
     this.wantsBombAtGoal = bestBomb;
+  }
+
+  /** Objetivo para separarse: una casilla segura a pocos pasos, lo más lejos posible de los bots evitados. */
+  private chooseAwayGoal(g: Game, me: Player, cur: number, danger: Float32Array): void {
+    const { order, dist } = this.bfs(g, cur, (k) => danger[k] === Infinity);
+    const others = this.avoidedTiles(g);
+    let best = -1;
+    let bestScore = -Infinity;
+    for (const k of order) {
+      if (dist[k] < 2 || dist[k] > 6) continue;
+      const x = k % g.w;
+      const y = Math.floor(k / g.w);
+      const far = Math.min(...others.map(([ox, oy]) => Math.abs(ox - x) + Math.abs(oy - y)));
+      const score = far + this.rng.next() * 2 + (g.powerups[k] >= 0 && g.powerups[k] !== POWER.Curse ? 2 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = k;
+      }
+    }
+    if (best < 0) {
+      this.chooseGoal(g, me, cur, danger);
+      return;
+    }
+    this.goal = best;
+    // Si de camino hay bloques al alcance, que ponga bomba al llegar.
+    this.wantsBombAtGoal = this.softInBlast(g, me, best % g.w, Math.floor(best / g.w));
+  }
+
+  private avoidedTiles(g: Game): [number, number][] {
+    return g.players.filter((q) => q.alive && this.avoid.has(q.id)).map((q) => g.tileOf(q));
+  }
+
+  /** De una lista de casillas, las más alejadas de los bots evitados. */
+  private awayFromAvoided(g: Game, tiles: number[]): number[] {
+    const others = this.avoidedTiles(g);
+    if (others.length === 0 || tiles.length < 2) return tiles;
+    const far = (k: number) => Math.min(...others.map(([ox, oy]) => Math.abs(ox - (k % g.w)) + Math.abs(oy - Math.floor(k / g.w))));
+    const best = Math.max(...tiles.map(far));
+    return tiles.filter((k) => far(k) === best);
   }
 
   private pathStep(g: Game, cur: number, goal: number, danger: Float32Array): number {
