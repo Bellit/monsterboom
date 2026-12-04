@@ -67,7 +67,9 @@ export class Room {
     this.slots[id].conn = conn;
     this.slots[id].dir = 0;
     this.slots[id].bomb = false;
-    // Al llegar alguien se empieza una ronda nueva para que todos salgan a la vez.
+    // Al llegar alguien empieza una partida nueva (ronda 1, marcador a cero) para que todos salgan a la vez.
+    this.wins.fill(0);
+    this.roundNo = 0;
     this.newRound();
     return id;
   }
