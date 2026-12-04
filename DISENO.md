@@ -116,7 +116,7 @@ El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en l�
 - Las fotos completas en JSON son fáciles de leer pero gordas: unos 2 KB por foto con 2 jugadores, 2,5 KB con 4 y 4 KB con 8 (de 40 a 80 KB/s por persona). Vale para aprender; para internet habrá que adelgazarlas.
 
 **Lo que falta.**
-- **Predicción del cliente.** Ahora tu monstruo tarda en responder lo mismo que la red (ida y vuelta + 100 ms). Lo siguiente es moverlo ya en tu pantalla con la misma lógica y corregirlo cuando llegue la foto del servidor (*client-side prediction* y *reconciliation*).
+- **Predicción del cliente.** Ahora tu monstruo tarda en responder lo mismo que la red (ida y vuelta + 100 ms). Lo siguiente es moverlo ya en tu pantalla con la misma lógica y corregirlo cuando llegue la foto del servidor (*client-side prediction* y *reconciliation*). *Hecho: ver capítulo 2.*
 - **Latencia de verdad.** Probarlo con retraso y pérdida simulados (100-200 ms) antes de salir a internet, y medir el ping en pantalla. *Hecho: ver capítulo 2.*
 - **Salas.** Ahora hay una sola sala y entrar reinicia la partida. Faltan salas con código, apodos, elegir monstruo, sala de espera y «listo», y qué pasa si alguien se va a mitad (ahora lo coge la IA).
 - **Fotos más ligeras.** Mandar solo lo que cambia (deltas) y en binario en vez de JSON.
@@ -125,14 +125,25 @@ El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en l�
 
 ### Capítulo 2 (en curso) · Internet, sin salir de casa
 
-**Qué hay.** Una red lenta de mentira para ver cómo iría el juego por internet: `?online&retraso=150&jitter=20&perdida=2` (también en `grabar.html`). El marcador enseña el ping de verdad, medido cada segundo.
+**Qué hay.** Una red lenta de mentira para ver cómo iría el juego por internet: `?online&retraso=150&jitter=20&perdida=2` (también en `grabar.html`). El marcador enseña el ping de verdad, medido cada segundo. Y con eso a la vista, la **predicción del cliente**: tu monstruo se mueve en cuanto pulsas, aunque haya 800 ms de red. Con `&prediccion=no` se quita, para comparar en el vídeo.
 
 **Cómo funciona.**
 - **El retraso lo pone el navegador.** Cada mensaje que sale o entra espera en una cola (`src/net/lag.ts`) la mitad del ida y vuelta, más o menos el *jitter*. El servidor no se entera de nada.
 - **En TCP nada se pierde: se atasca.** WebSocket va sobre TCP, que vuelve a mandar lo perdido y entrega siempre en orden. Así que un mensaje «perdido» llega un reenvío tarde (como mínimo ~200 ms) y los que venían detrás esperan con él (*head-of-line blocking*). Se nota como un tirón de todo a la vez, no como un hueco.
 - **Ping.** Cada segundo el navegador manda un `ping` con su hora y el servidor lo devuelve en el acto, sin esperar al siguiente paso. Lo que tarda en volver es el ping.
+- **Predicción.** Tu navegador mueve tu monstruo ya, con la misma lógica que el servidor (`Game.stepPlayer`, que mueve a un solo jugador sin tocar nada más), y guarda cada entrada con un número. Lo demás (los otros monstruos, las bombas, las llamas) se sigue dibujando con las fotos, un poco en el pasado. Tu monstruo va en el presente y el resto, en el pasado.
+- **Reconciliación.** Cada foto trae el número de la última entrada tuya que el servidor ya ha aplicado (`ack`). El navegador coge la posición que dice el servidor, que manda, y vuelve a aplicar encima las entradas que aún no ha visto (`src/net/predict.ts`). Si la predicción acertó, el resultado es el mismo y no se nota nada. Si no, se corrige poco a poco en el dibujo (en unos 0,2 s) en vez de dar un salto, salvo que la diferencia sea de más de una casilla.
+- **Una entrada por paso.** Antes el navegador solo avisaba cuando cambiaba de dirección y el servidor repetía la última. Para que la reconciliación cuadre, ahora manda una entrada numerada por cada paso (60 por segundo, unos 3 KB/s de subida), y el servidor aplica una por paso, en orden.
+- **El servidor espera.** Si en un paso no ha llegado tu entrada, tu monstruo se queda quieto ese paso en vez de repetir la anterior: así el servidor hace exactamente lo que predijo tu navegador. Si se juntan más de 3 (tras un atasco), aplica las que sobran de golpe para no ir con retraso. Los demás verán ese tirón; tú, no.
 
 **Lo que he aprendido.**
 - Sin retraso el ping es 1 ms. Con `retraso=150` marca unos 190: el navegador, ocupado dibujando, tarda unos milisegundos más en atender cada temporizador. Es un instrumento de medida con su propio error.
-- Con 200 ms tu monstruo responde unos 300 ms tarde (el ida y vuelta más los 100 ms de interpolación). Se juega, pero se siente blando: es justo lo que debe arreglar la predicción del cliente.
-- En la prueba con `grabar.html?auto&retraso=200`, la primera ronda se acabó a los pocos segundos con una de las dos IA muerta. Lo más probable: decide con una foto vieja y llega tarde a escapar de las bombas. A las personas les pasará lo mismo.
+- Sin predicción, con 200 ms tu monstruo responde unos 300 ms tarde (el ida y vuelta más los 100 ms de interpolación). Se juega, pero se siente blando.
+- Sin predicción, en la prueba con `grabar.html?auto&retraso=200` la primera ronda se acabó a los pocos segundos con una de las dos IA muerta. Lo más probable: decide con una foto vieja y llega tarde a escapar de las bombas.
+- Con predicción, con 800 ms de retraso tu monstruo arranca en cuanto pulsas: en la prueba, a los 50 ms ya se había movido. Con 150 ms, *jitter* de 30 y 3 % de pérdidas, en 300 fotos no hubo que corregir ni una vez: como el servidor espera tu entrada en vez de inventarla, la predicción acierta siempre que nada de fuera te toque.
+- Hacer que el servidor espere en vez de adivinar es la clave para que la predicción cuadre. El precio lo pagan los demás: cuando tu red da un tirón, te ven a saltos.
+
+**Lo que falta.**
+- **Tus bombas, al momento.** Tu monstruo va en el presente, pero tu bomba aparece cuando llega la foto (ida y vuelta + 100 ms después) y en el sitio donde la pusiste, que ya has dejado atrás. Habría que predecir también tu bomba, o al menos su sonido.
+- **Presente y pasado mezclados.** Tú vas por delante del resto de la partida: ves las llamas un poco tarde respecto a ti. Una llama que en tu pantalla aún no te ha tocado puede matarte en el servidor.
+- **Medirlo por internet de verdad**, cuando haya despliegue.

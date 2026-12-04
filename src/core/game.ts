@@ -284,7 +284,11 @@ export class Game {
 
   // ---------- Simulación ----------
 
-  step(inputs: readonly PlayerInput[], dt = STEP): void {
+  /**
+   * Un paso de simulación. Una entrada `null` deja a ese jugador esperando este paso
+   * (en línea: aún no ha llegado lo que ha hecho; se aplicará cuando llegue).
+   */
+  step(inputs: readonly (PlayerInput | null)[], dt = STEP): void {
     if (this.phase === 'over') return;
 
     if (this.phase === 'starting') {
@@ -325,7 +329,9 @@ export class Game {
         p.deadFor += dt;
         continue;
       }
-      this.updatePlayer(p, inputs[p.id] ?? NO_INPUT, dt);
+      const input = inputs[p.id];
+      if (input === null) continue;
+      this.updatePlayer(p, input ?? NO_INPUT, dt);
     }
 
     if (this.mode === 'story') this.updateEnemies(dt);
@@ -597,6 +603,26 @@ export class Game {
     this.events.push({ type: 'bomb', x: tx, y: ty });
   }
 
+  /** Quien se ha salido de la bomba ya no puede volver a entrar. */
+  private leaveBomb(b: Bomb): void {
+    for (const id of b.passable) {
+      const q = this.players[id];
+      if (!q.alive || Math.round(q.x) !== b.tx || Math.round(q.y) !== b.ty) b.passable.delete(id);
+    }
+  }
+
+  /**
+   * Mueve solo a un jugador un paso (predicción del cliente en línea): lo mismo que haría
+   * step() con él, pero sin que nada más cambie (ni bombas que exploten, ni llamas, ni lluvia).
+   * Puede poner, patear o lanzar bombas, para que choque con ellas igual que en el servidor.
+   */
+  stepPlayer(id: number, input: PlayerInput, dt = STEP): void {
+    const p = this.players[id];
+    if (this.phase !== 'playing' || !p?.alive) return;
+    this.updatePlayer(p, input, dt);
+    for (const b of this.bombs) this.leaveBomb(b);
+  }
+
   private blockedForBomb(x: number, y: number): boolean {
     if (!this.inBounds(x, y) || this.tiles[this.idx(x, y)] !== TILE.Empty) return true;
     if (this.bombAt(x, y)) return true;
@@ -656,11 +682,7 @@ export class Game {
         }
       }
 
-      // Quien se ha salido de la bomba ya no puede volver a entrar.
-      for (const id of b.passable) {
-        const q = this.players[id];
-        if (!q.alive || Math.round(q.x) !== b.tx || Math.round(q.y) !== b.ty) b.passable.delete(id);
-      }
+      this.leaveBomb(b);
 
       // Las cintas arrastran las bombas quietas.
       if (b.slide === 0) {

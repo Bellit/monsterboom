@@ -5,7 +5,7 @@ import { paintEnemy } from '../render/enemies';
 import { THEMES, drawIce, type ThemeArt } from '../render/themes';
 import { BotBrain } from '../core/ai';
 import { MAPS, type MapId } from '../core/maps';
-import { FLOOR, POWER, TILE, conveyorDir, type CurseType, type Difficulty, type GameEvent, type PlayerInput } from '../core/types';
+import { FLOOR, POWER, TILE, conveyorDir, type CurseType, type Difficulty, type GameEvent, type PlayerInput, NO_INPUT } from '../core/types';
 import type { Controls } from '../input/controls';
 import { sfx } from '../audio/sfx';
 import { music } from '../audio/music';
@@ -13,6 +13,7 @@ import { MONSTERS, skinsFor, type Monster } from '../theme';
 import { paintMonster, type Painter } from '../render/monster';
 import type { OnlineClient } from '../net/client';
 import type { RoundInfo } from '../net/protocol';
+import { Predictor } from '../net/predict';
 
 export interface MatchSettings {
   players: number;
@@ -41,6 +42,8 @@ export interface OnlineMatch {
   /** Modo automático (?online&auto, para grabar sin teclado): una IA decide la entrada
    *  con la copia del estado de esta pestaña. Para el servidor sigue siendo una persona. */
   auto?: boolean;
+  /** Predicción del cliente: tu monstruo se mueve ya, sin esperar al servidor (&prediccion=no la quita). */
+  predict?: boolean;
 }
 
 /** Partida del modo historia en curso. */
@@ -135,6 +138,8 @@ export class BattleScene extends Phaser.Scene {
   private bots: BotBrain[] = [];
   /** IA que juega por ti en el modo automático en línea. */
   private autoBot: BotBrain | null = null;
+  /** En línea: tu monstruo adelantado al presente (predicción del cliente). */
+  private predictor: Predictor | null = null;
   private acc = 0;
   private time_ = 0;
   private gStatic!: Phaser.GameObjects.Graphics;
@@ -221,6 +226,7 @@ export class BattleScene extends Phaser.Scene {
       ? [MONSTERS[story.skin]]
       : skinsFor(settings.skin, this.match.players.length).map((i) => MONSTERS[i]);
     this.autoBot = online?.auto ? new BotBrain(online.you, settings.difficulty) : null;
+    this.predictor = online ? new Predictor(online.round, online.you) : null;
     this.bots = online ? [] : this.match.players.slice(this.human ? 1 : 0).map((p) => new BotBrain(p.id, settings.difficulty));
     this.data_.hooks.controls.reset();
 
@@ -280,13 +286,22 @@ export class BattleScene extends Phaser.Scene {
     const dt = Math.min(deltaMs, 250) / 1000;
     this.time_ += dt;
     const controls = this.data_.hooks.controls;
-    if (online) {
-      // No se simula: se manda la entrada y se dibuja la foto que toca (interpolada).
-      const input = this.paused ? { dir: 0 as const, bomb: false }
-        : this.autoBot ? this.autoBot.update(this.match, dt)
-        : controls.read();
-      online.client.send(input);
+    if (online && this.predictor) {
+      // No se simula la partida: se dibuja la foto que toca (interpolada, un poco en el pasado).
+      // Solo tu monstruo va en el presente: se mueve ya con tu entrada y se corrige con cada foto.
+      const latest = online.client.buffer.latest;
+      if (latest) this.predictor.reconcile(latest);
+      this.acc += dt;
+      while (this.acc >= STEP) {
+        // Una entrada por paso, numerada, como un paso de la partida del servidor.
+        const input = this.paused ? NO_INPUT
+          : this.autoBot ? this.autoBot.update(this.match, STEP)
+          : controls.read();
+        this.predictor.step(online.client.sendInput(input), input);
+        this.acc -= STEP;
+      }
       for (const e of online.client.buffer.sample(this.match, performance.now()) ?? []) this.onEvent(e);
+      if (online.predict !== false) this.predictor.draw(this.match, dt);
     } else {
       this.acc += dt;
       while (this.acc >= STEP) {

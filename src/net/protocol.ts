@@ -26,8 +26,8 @@ export interface RoundInfo {
 // ---------- Mensajes ----------
 
 export type ClientMsg =
-  /** Dirección mantenida y si se ha pulsado la bomba desde el último mensaje. */
-  | { t: 'input'; dir: Dir; bomb: boolean }
+  /** La entrada de un paso. `seq` la numera para que el servidor diga hasta cuál ha aplicado. */
+  | { t: 'input'; seq: number; dir: Dir; bomb: boolean }
   /** Para medir el ping: el servidor devuelve el mismo número en un «pong». */
   | { t: 'ping'; n: number };
 
@@ -53,9 +53,11 @@ export interface PlayerSnap {
   shield: boolean;
   invuln: number;
   curse: CurseType | null;
+  curseTime: number;
   facing: Dir;
   moving: boolean;
   iceDir: Dir;
+  tpLock: number;
 }
 
 export interface BombSnap {
@@ -66,8 +68,11 @@ export interface BombSnap {
   fuse: number;
   range: number;
   slide: Dir;
+  slideSpeed: number;
   offset: number;
   flight: { fromX: number; fromY: number; t: number; dur: number } | null;
+  /** Quién está aún encima y puede salir (hace falta para predecir tu movimiento). */
+  passable: number[];
 }
 
 export interface Snapshot {
@@ -78,6 +83,8 @@ export interface Snapshot {
   timeLeft: number;
   startTimer: number;
   winner: number;
+  /** Por jugador: número de la última entrada que el servidor ya ha aplicado (0 si ninguna). */
+  ack: number[];
   players: PlayerSnap[];
   bombs: BombSnap[];
   tiles: number[];
@@ -94,7 +101,7 @@ export interface Snapshot {
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** Saca una foto del estado de la partida. Los eventos se pasan aparte (el servidor los acumula). */
-export function takeSnapshot(game: Game, tick: number, events: GameEvent[]): Snapshot {
+export function takeSnapshot(game: Game, tick: number, events: GameEvent[], ack: number[] = []): Snapshot {
   const flames: number[] = [];
   for (let k = 0; k < game.flames.length; k++) {
     if (game.flames[k] > 0) flames.push(k, r3(game.flames[k]), game.flameMask[k]);
@@ -108,16 +115,19 @@ export function takeSnapshot(game: Game, tick: number, events: GameEvent[]): Sna
     timeLeft: r3(game.timeLeft),
     startTimer: r3(game.startTimer),
     winner: game.winner,
+    ack: game.players.map((_, i) => ack[i] ?? 0),
     players: game.players.map((p) => ({
       x: r3(p.x), y: r3(p.y), alive: p.alive, deadFor: r3(p.deadFor),
       maxBombs: p.maxBombs, range: p.range, speedLv: p.speedLv,
       kick: p.kick, throw: p.throw, shield: p.shield, invuln: r3(p.invuln),
-      curse: p.curse, facing: p.facing, moving: p.moving, iceDir: p.iceDir,
+      curse: p.curse, curseTime: r3(p.curseTime), facing: p.facing, moving: p.moving, iceDir: p.iceDir,
+      tpLock: p.tpLock,
     })),
     bombs: game.bombs.map((b) => ({
       id: b.id, owner: b.owner, tx: b.tx, ty: b.ty, fuse: r3(b.fuse), range: b.range,
-      slide: b.slide, offset: r3(b.offset),
+      slide: b.slide, slideSpeed: b.slideSpeed, offset: r3(b.offset),
       flight: b.flight ? { fromX: b.flight.fromX, fromY: b.flight.fromY, t: r3(b.flight.t), dur: b.flight.dur } : null,
+      passable: [...b.passable],
     })),
     tiles: Array.from(game.tiles),
     floor: Array.from(game.floor),
@@ -164,8 +174,7 @@ export function applySnapshot(game: Game, a: Snapshot, next?: Snapshot, f = 0): 
       fuse: n ? lerp(s.fuse, n.fuse, f) : s.fuse,
       offset: same ? lerp(s.offset, n.offset, f) : s.offset,
       flight,
-      passable: new Set<number>(),
-      slideSpeed: 0,
+      passable: new Set(s.passable),
     };
   });
 
@@ -213,6 +222,11 @@ export class SnapshotBuffer {
 
   get size(): number {
     return this.snaps.length;
+  }
+
+  /** La foto más reciente que ha llegado (lo último que se sabe del servidor). */
+  get latest(): Snapshot | undefined {
+    return this.snaps[this.snaps.length - 1];
   }
 
   /** Paso del servidor que toca dibujar ahora. */

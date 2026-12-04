@@ -4,7 +4,7 @@
 
 import { Game, STEP } from '../src/core/game';
 import { BotBrain } from '../src/core/ai';
-import { NO_INPUT, type Difficulty, type GameEvent, type PlayerInput } from '../src/core/types';
+import { type Difficulty, type GameEvent, type PlayerInput } from '../src/core/types';
 import type { MapId } from '../src/core/maps';
 import { SNAP_EVERY, takeSnapshot, type ClientMsg, type RoundInfo, type ServerMsg } from '../src/net/protocol';
 
@@ -23,12 +23,16 @@ export interface RoomOptions {
   seed?: () => number;
 }
 
+/** Si se juntan más entradas que esto (tras un atasco de la red), se aplican de golpe para no ir con retraso. */
+export const MAX_QUEUE = 3;
+
 interface Slot {
   conn: Conn | null;
   bot: BotBrain;
-  dir: PlayerInput['dir'];
-  /** La bomba se guarda hasta el siguiente paso para no perder pulsaciones cortas. */
-  bomb: boolean;
+  /** Entradas recibidas que aún no se han aplicado: una por paso, en orden. */
+  queue: { seq: number; input: PlayerInput }[];
+  /** Número de la última entrada aplicada (se manda en cada foto para que el navegador sepa qué le falta). */
+  ack: number;
 }
 
 export class Room {
@@ -43,7 +47,7 @@ export class Room {
 
   constructor(private readonly opts: RoomOptions) {
     this.slots = Array.from({ length: opts.players }, (_, id) => ({
-      conn: null, bot: new BotBrain(id, opts.difficulty), dir: 0, bomb: false,
+      conn: null, bot: new BotBrain(id, opts.difficulty), queue: [], ack: 0,
     }));
     this.wins = new Array(opts.players).fill(0);
     this.newRound();
@@ -65,8 +69,8 @@ export class Room {
       return null;
     }
     this.slots[id].conn = conn;
-    this.slots[id].dir = 0;
-    this.slots[id].bomb = false;
+    this.slots[id].queue = [];
+    this.slots[id].ack = 0;
     // Al llegar alguien empieza una partida nueva (ronda 1, marcador a cero) para que todos salgan a la vez.
     this.wins.fill(0);
     this.roundNo = 0;
@@ -91,18 +95,28 @@ export class Room {
       return;
     }
     if (msg.t !== 'input') return;
-    if (typeof msg.dir === 'number' && msg.dir >= 0 && msg.dir <= 4) slot.dir = msg.dir;
-    if (msg.bomb) slot.bomb = true;
+    if (typeof msg.seq !== 'number' || !(msg.seq > (slot.queue.at(-1)?.seq ?? slot.ack))) return;
+    const dir = Number.isInteger(msg.dir) && msg.dir >= 0 && msg.dir <= 4 ? msg.dir : 0;
+    slot.queue.push({ seq: msg.seq, input: { dir, bomb: !!msg.bomb } });
   }
 
   /** Un paso de simulación (1/60 s). */
   tick(): void {
     const g = this.game;
-    const inputs: PlayerInput[] = this.slots.map((s, id) => {
+    const inputs: (PlayerInput | null)[] = this.slots.map((s, id) => {
       if (!s.conn) return s.bot.update(g, STEP);
-      const input = { dir: s.dir, bomb: s.bomb };
-      s.bomb = false;
-      return id < g.players.length ? input : NO_INPUT;
+      // Atasco: lo que sobra se aplica ya, de golpe (los demás lo verán dar un salto).
+      while (s.queue.length > MAX_QUEUE) {
+        const late = s.queue.shift()!;
+        g.stepPlayer(id, late.input);
+        s.ack = late.seq;
+      }
+      // Una entrada por paso. Si aún no ha llegado ninguna, su monstruo espera:
+      // así el servidor hace exactamente lo mismo que predijo su navegador.
+      const next = s.queue.shift();
+      if (!next) return null;
+      s.ack = next.seq;
+      return next.input;
     });
     g.step(inputs);
     this.events.push(...g.events);
@@ -110,7 +124,7 @@ export class Room {
     this.tickNo++;
 
     if (this.tickNo % SNAP_EVERY === 0) {
-      this.broadcast(takeSnapshot(g, this.tickNo, this.events));
+      this.broadcast(takeSnapshot(g, this.tickNo, this.events, this.slots.map((s) => s.ack)));
       this.events = [];
     }
 
@@ -133,8 +147,7 @@ export class Room {
     this.events = [];
     for (const [id, s] of this.slots.entries()) {
       s.bot = new BotBrain(id, this.opts.difficulty);
-      s.dir = 0;
-      s.bomb = false;
+      s.queue = [];
     }
     const humans = this.slots.map((s) => !!s.conn);
     this.slots.forEach((s, id) => s.conn?.send({

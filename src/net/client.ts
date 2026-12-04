@@ -23,7 +23,8 @@ export class OnlineClient {
   /** Último ping medido (ida y vuelta, en ms), o null si aún no hay. */
   ping: number | null = null;
   private ws: WebSocket;
-  private lastDir = -1;
+  /** Número de la última entrada mandada. No se reinicia entre rondas: el servidor solo acepta números crecientes. */
+  private seq = 0;
   private full = false;
   private closed = false;
   private pingTimer = 0;
@@ -61,7 +62,6 @@ export class OnlineClient {
     switch (m.t) {
       case 'round':
         this.buffer.clear();
-        this.lastDir = -1;
         this.onRound(m);
         break;
       case 'snap':
@@ -84,12 +84,11 @@ export class OnlineClient {
     this.through(this.out, JSON.stringify(msg), (d) => this.ws.send(d));
   }
 
-  /** Manda la entrada solo cuando cambia algo: dirección nueva o bomba pulsada. */
-  send(input: PlayerInput): void {
-    if (input.dir === this.lastDir && !input.bomb) return;
-    if (this.ws.readyState !== WebSocket.OPEN) return;
-    this.lastDir = input.dir;
-    this.sendMsg({ t: 'input', dir: input.dir, bomb: input.bomb });
+  /** Manda la entrada de un paso (una por paso, numeradas) y devuelve su número. */
+  sendInput(input: PlayerInput): number {
+    const seq = ++this.seq;
+    this.sendMsg({ t: 'input', seq, dir: input.dir, bomb: input.bomb });
+    return seq;
   }
 
   /** Cierra sin avisar a onClose (salida voluntaria). */

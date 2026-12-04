@@ -151,6 +151,7 @@ function startMatch(settings: MatchSettings): void {
 // &teclas=wasd o &teclas=flechas: la pestaña solo hace caso a esas teclas (modo grabación, grabar.html).
 // &auto: juega una IA en vez del teclado (grabar sin nadie delante). &limpio: sin el cartel de «Conectando…».
 // &retraso=150&jitter=20&perdida=2: red lenta simulada (ida y vuelta en ms, variación en ms, % de pérdidas).
+// &prediccion=no: sin predicción del cliente (tu monstruo espera a la foto del servidor), para comparar.
 
 let online: OnlineClient | null = null;
 let onlineYou = 0;
@@ -172,7 +173,9 @@ function startOnline(): void {
       roundTime: m.round.roundTime, map: m.round.map, skin: 0,
     };
     current = settings;
-    enterGame({ settings, wins: m.wins, round: m.roundNo, hooks, online: { client, round: m.round, you: m.you, auto: params.has('auto') } });
+    enterGame({ settings, wins: m.wins, round: m.roundNo, hooks, online: {
+      client, round: m.round, you: m.you, auto: params.has('auto'), predict: params.get('prediccion') !== 'no',
+    } });
   };
   client.onClose = (full) => {
     if (online !== client) return;
