@@ -11,6 +11,8 @@ import { sfx } from '../audio/sfx';
 import { music } from '../audio/music';
 import { MONSTERS, skinsFor, type Monster } from '../theme';
 import { paintMonster, type Painter } from '../render/monster';
+import type { OnlineClient } from '../net/client';
+import type { RoundInfo } from '../net/protocol';
 
 export interface MatchSettings {
   players: number;
@@ -30,6 +32,14 @@ export interface MatchHooks {
   onStoryOver?: (result: 'clear' | 'dead', score: number, stats: PlayerStats) => void;
 }
 
+/** Partida en línea: la simula el servidor y aquí solo se dibuja lo que manda. */
+export interface OnlineMatch {
+  client: OnlineClient;
+  round: RoundInfo;
+  /** Qué monstruo es el de esta pestaña. */
+  you: number;
+}
+
 /** Partida del modo historia en curso. */
 export interface StoryRun {
   pos: StoryPos;
@@ -46,6 +56,7 @@ interface SceneData {
   hooks: MatchHooks;
   /** Si está, se juega un nivel del modo historia. */
   story?: StoryRun;
+  online?: OnlineMatch;
 }
 
 interface Particle {
@@ -165,9 +176,14 @@ export class BattleScene extends Phaser.Scene {
     super('battle');
   }
 
-  /** Hay una persona jugando (el jugador 0). En la demostración, no. */
+  /** Hay una persona jugando en esta pantalla. En la demostración, no. */
   private get human(): boolean {
     return !this.data_.settings.demo;
+  }
+
+  /** El monstruo de esta pantalla: el 0 en local, el que asigne el servidor en línea. */
+  private get me(): number {
+    return this.data_.online?.you ?? 0;
   }
 
   init(data: SceneData): void {
@@ -184,10 +200,13 @@ export class BattleScene extends Phaser.Scene {
   }
 
   create(): void {
-    const { settings, story } = this.data_;
+    const { settings, story, online } = this.data_;
     const seed = (Date.now() ^ (this.data_.round * 7919)) >>> 0;
     const level = story ? levelAt(story.pos) : null;
-    this.match = story && level
+    // En línea, la misma semilla que el servidor da el mismo mapa; luego las instantáneas mandan.
+    this.match = online
+      ? new Game(online.round)
+      : story && level
       ? new Game({
         players: 1, seed, roundTime: level.time, map: WORLDS[story.pos.world].theme,
         story: level, startStats: story.stats,
@@ -196,7 +215,7 @@ export class BattleScene extends Phaser.Scene {
     this.skins = story
       ? [MONSTERS[story.skin]]
       : skinsFor(settings.skin, this.match.players.length).map((i) => MONSTERS[i]);
-    this.bots = this.match.players.slice(this.human ? 1 : 0).map((p) => new BotBrain(p.id, settings.difficulty));
+    this.bots = online ? [] : this.match.players.slice(this.human ? 1 : 0).map((p) => new BotBrain(p.id, settings.difficulty));
     this.data_.hooks.controls.reset();
 
     const mapW = this.match.w * T;
@@ -249,16 +268,24 @@ export class BattleScene extends Phaser.Scene {
   }
 
   update(_t: number, deltaMs: number): void {
-    if (this.paused) return;
+    const online = this.data_.online;
+    // En línea no se puede parar la partida: la pausa solo deja quieto a tu monstruo.
+    if (this.paused && !online) return;
     const dt = Math.min(deltaMs, 250) / 1000;
-    this.acc += dt;
     this.time_ += dt;
     const controls = this.data_.hooks.controls;
-    while (this.acc >= STEP) {
-      const inputs: PlayerInput[] = this.human ? [controls.read()] : [];
-      for (const b of this.bots) inputs[b.id] = b.update(this.match, STEP);
-      this.match.step(inputs);
-      this.acc -= STEP;
+    if (online) {
+      // No se simula: se manda la entrada y se dibuja la foto que toca (interpolada).
+      online.client.send(this.paused ? { dir: 0, bomb: false } : controls.read());
+      for (const e of online.client.buffer.sample(this.match, performance.now()) ?? []) this.onEvent(e);
+    } else {
+      this.acc += dt;
+      while (this.acc >= STEP) {
+        const inputs: PlayerInput[] = this.human ? [controls.read()] : [];
+        for (const b of this.bots) inputs[b.id] = b.update(this.match, STEP);
+        this.match.step(inputs);
+        this.acc -= STEP;
+      }
     }
     for (const e of this.match.events) this.onEvent(e);
     this.iceEffects();
@@ -281,7 +308,7 @@ export class BattleScene extends Phaser.Scene {
       const { settings, wins, round, hooks } = this.data_;
       const w = wins.slice();
       if (this.match.winner >= 0) w[this.match.winner]++;
-      if (this.match.winner === 0 && this.human) sfx.win();
+      if (this.match.winner === this.me && this.human) sfx.win();
       hooks.onRoundOver(this.match.winner, w, settings, () => {
         this.scene.restart({ settings, wins: w, round: round + 1, hooks });
       });
@@ -313,7 +340,7 @@ export class BattleScene extends Phaser.Scene {
       case 'pickup': {
         const good = e.power !== POWER.Curse;
         this.burst(px(e.x), py(e.y), good ? [0xffffff, 0xffe066] : [C.curse, 0x000000], 10, 120, 0.6, -200);
-        if (e.player === 0 && this.human) {
+        if (e.player === this.me && this.human) {
           this.floatText(px(e.x), py(e.y) - 20, POWER_LABELS[e.power], good ? '#ffe066' : '#d9a6ff');
         }
         if (good) sfx.pickup();
@@ -417,7 +444,7 @@ export class BattleScene extends Phaser.Scene {
           life: 0.35, max: 0.35, color: Math.random() < 0.5 ? 0xffffff : 0xcfefff, size: 2 + Math.random() * 2, gravity: 260,
         });
       }
-      if (i === 0 && this.human) {
+      if (i === this.me && this.human) {
         if (sliding && !this.wasSliding) sfx.slide();
         this.wasSliding = sliding;
       }
@@ -734,7 +761,7 @@ export class BattleScene extends Phaser.Scene {
       g.fillStyle(C.shield, 0.12).fillCircle(cx, cy + 2, r * 1.35);
     }
     // marcador del jugador humano
-    if (id === 0 && p.alive && this.human) {
+    if (id === this.me && p.alive && this.human) {
       const ay = cy - r * 1.45 + Math.sin(this.time_ * 6) * 2;
       g.fillStyle(0xffffff).fillTriangle(cx - 6, ay - 6, cx + 6, ay - 6, cx, ay + 2);
     }
@@ -834,7 +861,7 @@ export class BattleScene extends Phaser.Scene {
     cam.setZoom(this.following ? close : fit);
     if (this.following) {
       cam.setBounds(0, HUD, mapW, mapH);
-      const p = this.match.players[0];
+      const p = this.match.players[this.me];
       this.camX = p.x * T + T / 2;
       this.camY = p.y * T + T / 2 + HUD;
       cam.centerOn(this.camX, this.camY);
@@ -860,7 +887,7 @@ export class BattleScene extends Phaser.Scene {
 
   private updateCamera(dt: number): void {
     if (!this.following) return;
-    const p = this.match.players[0];
+    const p = this.match.players[this.me];
     const tx = p.x * T + T / 2;
     const ty = p.y * T + T / 2 + HUD;
     const k = Math.min(1, dt * 8);
@@ -876,7 +903,7 @@ export class BattleScene extends Phaser.Scene {
     const W = this.scale.width;
     const H = this.scale.height;
     const story = this.data_.story;
-    const me = game.players[0];
+    const me = game.players[this.me];
     g.clear();
 
     const t = Math.ceil(game.timeLeft);
@@ -887,6 +914,8 @@ export class BattleScene extends Phaser.Scene {
     this.timerText.setColor(hunters || rain ? '#ff6a6a' : story && t <= 15 ? '#ffd84a' : '#ffffff');
     this.roundText.setText(story
       ? `MUNDO ${levelLabel(story.pos).toUpperCase()}`
+      : this.data_.online
+      ? `EN LÍNEA · RONDA ${this.data_.round}`
       : `RONDA ${this.data_.round} · GANA CON ${this.data_.settings.roundsToWin}`);
     const extras = [me.kick ? '🦶' : '', me.throw ? '✋' : '', me.shield ? '🛡️' : '', me.curse ? '☠️' : ''].join('');
 
@@ -940,7 +969,7 @@ export class BattleScene extends Phaser.Scene {
     const u = this.u;
     g.fillStyle(this.skins[i].color, alive ? 1 : 0.3).fillCircle(x, y, 9 * u);
     if (!alive) g.lineStyle(2 * u, 0xffffff, 0.7).lineBetween(x - 6 * u, y - 6 * u, x + 6 * u, y + 6 * u);
-    if (i === 0 && this.human) g.lineStyle(2 * u, 0xffffff).strokeCircle(x, y, 11 * u);
+    if (i === this.me && this.human) g.lineStyle(2 * u, 0xffffff).strokeCircle(x, y, 11 * u);
   }
 }
 

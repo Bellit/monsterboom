@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="robots" content="noindex" />
+    <title>Boom Monsters · Grabar en línea</title>
+    <!--
+      Modo grabación del prototipo en línea (solo en desarrollo, con «npm run server» y «npm run dev»):
+      http://localhost:5173/grabar.html → dos jugadores de 960×720 lado a lado (1920×720 en total).
+      Izquierda: WASD + espacio. Derecha: flechas + Enter. Un solo teclado para los dos.
+      http://localhost:5173/grabar.html?ventanas → abre cada jugador en su propia ventana de 960×720.
+    -->
+    <style>
+      html, body { margin: 0; background: #1a1726; overflow: hidden; }
+      .pair { display: flex; width: 1920px; height: 720px; }
+      iframe { width: 960px; height: 720px; border: 0; display: block; }
+      .launcher { font: 16px system-ui, sans-serif; color: #fff; padding: 24px; }
+      .launcher button { font: inherit; padding: 10px 18px; margin-top: 12px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <script>
+      const left = '/?online&teclas=wasd';
+      const right = '/?online&teclas=flechas';
+
+      if (new URLSearchParams(location.search).has('ventanas')) {
+        // Ventanas sueltas: el navegador solo deja abrirlas tras un clic.
+        document.body.innerHTML = `
+          <div class="launcher">
+            <p>Abre dos ventanas de 960×720 lado a lado (WASD a la izquierda, flechas a la derecha).</p>
+            <button type="button">Abrir las dos ventanas</button>
+          </div>`;
+        document.querySelector('button').addEventListener('click', () => {
+          window.open(left, 'boom-izquierda', 'popup,width=960,height=720,left=0,top=0');
+          window.open(right, 'boom-derecha', 'popup,width=960,height=720,left=960,top=0');
+        });
+      } else {
+        document.body.innerHTML = `
+          <div class="pair">
+            <iframe src="${left}" title="Jugador de la izquierda (WASD)" allow="autoplay; fullscreen"></iframe>
+            <iframe src="${right}" title="Jugador de la derecha (flechas)" allow="autoplay; fullscreen"></iframe>
+          </div>`;
+        // Si el foco está en esta página (y no en un marco), se reparten las teclas igual.
+        const channel = new BroadcastChannel('boom-monsters:teclas');
+        const keys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']);
+        for (const type of ['keydown', 'keyup']) {
+          window.addEventListener(type, (e) => {
+            if (!keys.has(e.code)) return;
+            e.preventDefault();
+            channel.postMessage({ code: e.code, down: type === 'keydown', repeat: e.repeat });
+          });
+        }
+      }
+    </script>
+  </body>
+</html>

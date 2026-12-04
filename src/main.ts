@@ -4,7 +4,7 @@ import { BattleScene, isTouch, type MatchSettings, type StoryRun } from './scene
 import { BASE_STATS, type PlayerStats } from './core/game';
 import { levelAt, levelLabel, nextLevel, WORLDS } from './core/story';
 import { START_LIVES, clearRun, isUnlocked, loadRun, newRun, saveRun, unlockedIndex, worldName } from './storySave';
-import { Controls } from './input/controls';
+import { Controls, keySetOf } from './input/controls';
 import { MONSTERS, cssColor, skinsFor } from './theme';
 import { canvasPainter, paintMonster } from './render/monster';
 import type { Difficulty } from './core/types';
@@ -12,6 +12,7 @@ import { MAPS, type MapId } from './core/maps';
 import { sfx } from './audio/sfx';
 import { music } from './audio/music';
 import { audio, type Bus } from './audio/engine';
+import { OnlineClient, serverUrl, type RoundMsg } from './net/client';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -140,6 +141,46 @@ const hooks = { controls, onRoundOver, onStoryOver };
 function startMatch(settings: MatchSettings): void {
   current = settings;
   enterGame({ settings, wins: new Array(settings.players).fill(0), round: 1, hooks });
+}
+
+// ---------- En línea (prototipo, solo en local) ----------
+// Con ?online en la dirección (o el botón del menú en desarrollo) se conecta al servidor
+// de «npm run server». Cada pestaña es un jugador; los huecos los lleva la IA.
+// ?online=ws://otra-maquina:8787 para usar otro servidor.
+// &teclas=wasd o &teclas=flechas: la pestaña solo hace caso a esas teclas (modo grabación, grabar.html).
+
+let online: OnlineClient | null = null;
+let onlineYou = 0;
+
+function startOnline(): void {
+  online?.close();
+  stopIdle();
+  const client = (online = new OnlineClient(serverUrl(params.get('online'))));
+  show(menu, false);
+  resultActions.replaceChildren();
+  resultTitle.style.color = '';
+  resultTitle.textContent = 'Conectando…';
+  resultText.textContent = client.url;
+  show(resultScreen, true);
+  client.onRound = (m: RoundMsg) => {
+    onlineYou = m.you;
+    const settings: MatchSettings = {
+      players: m.round.players, difficulty: 'normal', roundsToWin: Infinity,
+      roundTime: m.round.roundTime, map: m.round.map, skin: 0,
+    };
+    current = settings;
+    enterGame({ settings, wins: m.wins, round: m.roundNo, hooks, online: { client, round: m.round, you: m.you } });
+  };
+  client.onClose = (full) => {
+    if (online !== client) return;
+    online = null;
+    if (phaser.scene.isActive('battle')) phaser.scene.stop('battle');
+    endScreen(full ? 'Sala llena' : 'Sin conexión con el servidor',
+      full ? 'Ya hay una persona en cada monstruo.' : 'Arráncalo con «npm run server» y vuelve a intentarlo.', [
+        button('Reintentar', startOnline, true),
+        button('Menú', toMenu),
+      ], 'gameOver');
+  };
 }
 
 // ---------- Demostración ----------
@@ -362,6 +403,16 @@ storyNew.addEventListener('click', () => {
 });
 
 function onRoundOver(winner: number, wins: number[], settings: MatchSettings, next: () => void): void {
+  if (online) {
+    // La siguiente ronda la empieza el servidor; aquí solo se enseña el resultado.
+    const oname = (id: number) => (id === onlineYou ? 'Tú' : MONSTERS[id].name);
+    resultActions.replaceChildren();
+    resultTitle.style.color = winner >= 0 ? cssColor(MONSTERS[winner].color) : '';
+    resultTitle.textContent = winner < 0 ? 'Empate' : winner === onlineYou ? '¡Ronda para ti!' : `Ronda para ${oname(winner)}`;
+    resultText.textContent = scoreLine(wins, oname);
+    show(resultScreen, true);
+    return;
+  }
   const champion = wins.findIndex((w) => w >= settings.roundsToWin);
   const skins = skinsFor(settings.skin, wins.length);
   const name = (id: number) => (id === 0 && !settings.demo ? 'Tú' : MONSTERS[skins[id]].name);
@@ -416,6 +467,8 @@ function button(label: string, onClick: () => void, primary = false): HTMLButton
 
 function toMenu(): void {
   clearTimeout(storyTimer);
+  online?.close();
+  online = null;
   run = null;
   current = current?.demo ? null : current;
   show(demoBadge, false);
@@ -466,6 +519,10 @@ $('menu-form').addEventListener('submit', (e) => {
   });
 });
 $('demo').addEventListener('click', startDemo);
+// El botón de en línea solo sale en desarrollo: la web publicada no tiene servidor.
+const onlineBtn = $('online');
+show(onlineBtn, import.meta.env.DEV);
+onlineBtn.addEventListener('click', startOnline);
 $('resume').addEventListener('click', () => setPaused(false));
 $('quit').addEventListener('click', toMenu);
 $('touch-pause').addEventListener('click', () => setPaused(true));
@@ -525,5 +582,19 @@ document.addEventListener('keydown', (e) => {
 
 show(touch, false);
 
-if (params.has('demo')) startDemo();
+// Modo grabación: dos pestañas (o los dos marcos de grabar.html) comparten un teclado.
+// Cada una se queda con su mitad y le pasa la otra a su compañera por un BroadcastChannel,
+// así da igual cuál tenga el foco.
+const keySet = params.get('teclas');
+if (keySet === 'wasd' || keySet === 'flechas') {
+  controls.keySet = keySet;
+  const channel = new BroadcastChannel('boom-monsters:teclas');
+  controls.onForeignKey = (code, down, repeat) => channel.postMessage({ code, down, repeat });
+  channel.onmessage = (e: MessageEvent<{ code: string; down: boolean; repeat: boolean }>) => {
+    if (keySetOf(e.data.code) === keySet) controls.key(e.data.code, e.data.down, e.data.repeat);
+  };
+}
+
+if (params.has('online')) startOnline();
+else if (params.has('demo')) startDemo();
 else armIdle();

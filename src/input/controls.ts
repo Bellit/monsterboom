@@ -9,6 +9,23 @@ const KEY_DIRS: Record<string, Dir> = {
 const BOMB_KEYS = new Set(['Space', 'KeyX', 'KeyK', 'Enter']);
 
 /**
+ * Dos personas en un mismo teclado (modo grabación en línea): cada pestaña
+ * se queda con su mitad. WASD + espacio a la izquierda, flechas + Enter a la derecha.
+ */
+export type KeySet = 'wasd' | 'flechas';
+const KEY_SETS: Record<KeySet, Set<string>> = {
+  wasd: new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space']),
+  flechas: new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']),
+};
+
+/** ¿Pertenece la tecla a alguna mitad del teclado? (para pasársela a la otra pestaña) */
+export function keySetOf(code: string): KeySet | null {
+  if (KEY_SETS.wasd.has(code)) return 'wasd';
+  if (KEY_SETS.flechas.has(code)) return 'flechas';
+  return null;
+}
+
+/**
  * Teclado y controles táctiles del jugador humano, traducidos a PlayerInput.
  * La última dirección pulsada manda (así girar en un cruce es natural).
  */
@@ -19,31 +36,47 @@ export class Controls {
   enabled = false;
   onPause: () => void = () => {};
   onFullscreen: () => void = () => {};
+  /** Tecla de juego que no es de esta pestaña (modo grabación): la recoge quien la quiera. */
+  onForeignKey: (code: string, down: boolean, repeat: boolean) => void = () => {};
+  /** Si está, solo se hace caso a esa mitad del teclado. */
+  keySet: KeySet | null = null;
 
   constructor() {
     window.addEventListener('keydown', (e) => {
-      if (!this.enabled) return;
-      const d = KEY_DIRS[e.code];
-      if (d) {
-        e.preventDefault();
-        if (!this.held.includes(d)) this.held.push(d);
-      } else if (BOMB_KEYS.has(e.code)) {
-        e.preventDefault();
-        if (!e.repeat) this.bombQueued = true;
-      } else if (e.code === 'Escape' || e.code === 'KeyP') {
-        e.preventDefault();
-        this.onPause();
-      } else if (e.code === 'KeyF') {
-        e.preventDefault();
-        this.onFullscreen();
-      }
+      if (this.key(e.code, true, e.repeat)) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => {
-      const d = KEY_DIRS[e.code];
-      if (d) this.held = this.held.filter((h) => h !== d);
+      this.key(e.code, false, false);
     });
     window.addEventListener('blur', () => this.reset());
     this.setupTouch();
+  }
+
+  /** Procesa una tecla (del teclado o reenviada desde otra ventana). Devuelve true si era del juego. */
+  key(code: string, down: boolean, repeat: boolean): boolean {
+    const set = keySetOf(code);
+    if (this.keySet && set && set !== this.keySet) {
+      this.onForeignKey(code, down, repeat);
+      return true;
+    }
+    const d = KEY_DIRS[code];
+    if (!down) {
+      if (d) this.held = this.held.filter((h) => h !== d);
+      return !!d;
+    }
+    if (!this.enabled) return false;
+    if (d) {
+      if (!this.held.includes(d)) this.held.push(d);
+    } else if (BOMB_KEYS.has(code)) {
+      if (!repeat) this.bombQueued = true;
+    } else if (code === 'Escape' || code === 'KeyP') {
+      this.onPause();
+    } else if (code === 'KeyF') {
+      this.onFullscreen();
+    } else {
+      return false;
+    }
+    return true;
   }
 
   reset(): void {
