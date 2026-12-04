@@ -24,7 +24,7 @@ Luego abre http://localhost:5173/?online en dos pestañas (o el botón «Probar 
 
 Opciones del servidor: `npm run server -- --players=2 --map=ice --time=60 --difficulty=hard --port=8787`. Con `--players=2` y dos pestañas no hay bots. Desde otro ordenador de la misma red: `http://IP-DEL-PC:5173/?online` (el cliente busca el servidor en la misma máquina que sirve la página, puerto 8787; o `?online=ws://IP:8787`).
 
-**Para grabar**: http://localhost:5173/grabar.html pone los dos jugadores lado a lado, 960×720 cada uno (1920×720 en total). Un solo teclado para los dos: WASD + espacio a la izquierda, flechas + Enter a la derecha. Con `grabar.html?ventanas` se abren en dos ventanas sueltas de 960×720. También vale abrir a mano `/?online&teclas=wasd` y `/?online&teclas=flechas`.
+**Para grabar**: http://localhost:5173/grabar.html pone los dos jugadores lado a lado, 960×720 cada uno (1920×720 en total). Un solo teclado para los dos: WASD + espacio a la izquierda, flechas + Enter a la derecha. Con `grabar.html?ventanas` se abren en dos ventanas sueltas de 960×720. También vale abrir a mano `/?online&teclas=wasd` y `/?online&teclas=flechas`. Sin nadie al teclado (por ejemplo, grabando con Chrome headless): `grabar.html?auto&limpio` — cada pestaña la juega una IA que decide con su copia del estado y manda la entrada al servidor como si fuera una persona; `&limpio` quita el cartel de «Conectando…». Para un vídeo corto: `npm run server -- --players=4 --time=35 --difficulty=hard`.
 
 El servidor (`server/`) usa la misma lógica que el juego (`src/core`); el protocolo compartido está en `src/net/protocol.ts`. Lo que se ha aprendido y lo que falta, en [DISENO.md](DISENO.md#diario-del-multijugador).
 

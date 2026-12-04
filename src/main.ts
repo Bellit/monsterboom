@@ -148,6 +148,7 @@ function startMatch(settings: MatchSettings): void {
 // de «npm run server». Cada pestaña es un jugador; los huecos los lleva la IA.
 // ?online=ws://otra-maquina:8787 para usar otro servidor.
 // &teclas=wasd o &teclas=flechas: la pestaña solo hace caso a esas teclas (modo grabación, grabar.html).
+// &auto: juega una IA en vez del teclado (grabar sin nadie delante). &limpio: sin el cartel de «Conectando…».
 
 let online: OnlineClient | null = null;
 let onlineYou = 0;
@@ -161,15 +162,15 @@ function startOnline(): void {
   resultTitle.style.color = '';
   resultTitle.textContent = 'Conectando…';
   resultText.textContent = client.url;
-  show(resultScreen, true);
+  show(resultScreen, !params.has('limpio'));
   client.onRound = (m: RoundMsg) => {
     onlineYou = m.you;
     const settings: MatchSettings = {
-      players: m.round.players, difficulty: 'normal', roundsToWin: Infinity,
+      players: m.round.players, difficulty: params.has('auto') ? 'hard' : 'normal', roundsToWin: Infinity,
       roundTime: m.round.roundTime, map: m.round.map, skin: 0,
     };
     current = settings;
-    enterGame({ settings, wins: m.wins, round: m.roundNo, hooks, online: { client, round: m.round, you: m.you } });
+    enterGame({ settings, wins: m.wins, round: m.roundNo, hooks, online: { client, round: m.round, you: m.you, auto: params.has('auto') } });
   };
   client.onClose = (full) => {
     if (online !== client) return;

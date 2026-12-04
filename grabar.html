@@ -9,6 +9,8 @@
       http://localhost:5173/grabar.html → dos jugadores de 960×720 lado a lado (1920×720 en total).
       Izquierda: WASD + espacio. Derecha: flechas + Enter. Un solo teclado para los dos.
       http://localhost:5173/grabar.html?ventanas → abre cada jugador en su propia ventana de 960×720.
+      http://localhost:5173/grabar.html?auto → los dos juegan solos (IA en cada pestaña), para grabar sin teclado.
+      Se puede añadir &limpio (sin el cartel de «Conectando…»).
     -->
     <style>
       html, body { margin: 0; background: #1a1726; overflow: hidden; }
@@ -20,10 +22,12 @@
   </head>
   <body>
     <script>
-      const left = '/?online&teclas=wasd';
-      const right = '/?online&teclas=flechas';
+      const page = new URLSearchParams(location.search);
+      const extra = ['auto', 'limpio'].filter((p) => page.has(p)).map((p) => '&' + p).join('');
+      const left = '/?online&teclas=wasd' + extra;
+      const right = '/?online&teclas=flechas' + extra;
 
-      if (new URLSearchParams(location.search).has('ventanas')) {
+      if (page.has('ventanas')) {
         // Ventanas sueltas: el navegador solo deja abrirlas tras un clic.
         document.body.innerHTML = `
           <div class="launcher">

@@ -38,6 +38,9 @@ export interface OnlineMatch {
   round: RoundInfo;
   /** Qué monstruo es el de esta pestaña. */
   you: number;
+  /** Modo automático (?online&auto, para grabar sin teclado): una IA decide la entrada
+   *  con la copia del estado de esta pestaña. Para el servidor sigue siendo una persona. */
+  auto?: boolean;
 }
 
 /** Partida del modo historia en curso. */
@@ -130,6 +133,8 @@ export class BattleScene extends Phaser.Scene {
   private match!: Game;
   private data_!: SceneData;
   private bots: BotBrain[] = [];
+  /** IA que juega por ti en el modo automático en línea. */
+  private autoBot: BotBrain | null = null;
   private acc = 0;
   private time_ = 0;
   private gStatic!: Phaser.GameObjects.Graphics;
@@ -215,6 +220,7 @@ export class BattleScene extends Phaser.Scene {
     this.skins = story
       ? [MONSTERS[story.skin]]
       : skinsFor(settings.skin, this.match.players.length).map((i) => MONSTERS[i]);
+    this.autoBot = online?.auto ? new BotBrain(online.you, settings.difficulty) : null;
     this.bots = online ? [] : this.match.players.slice(this.human ? 1 : 0).map((p) => new BotBrain(p.id, settings.difficulty));
     this.data_.hooks.controls.reset();
 
@@ -276,7 +282,10 @@ export class BattleScene extends Phaser.Scene {
     const controls = this.data_.hooks.controls;
     if (online) {
       // No se simula: se manda la entrada y se dibuja la foto que toca (interpolada).
-      online.client.send(this.paused ? { dir: 0, bomb: false } : controls.read());
+      const input = this.paused ? { dir: 0 as const, bomb: false }
+        : this.autoBot ? this.autoBot.update(this.match, dt)
+        : controls.read();
+      online.client.send(input);
       for (const e of online.client.buffer.sample(this.match, performance.now()) ?? []) this.onEvent(e);
     } else {
       this.acc += dt;
