@@ -11,6 +11,7 @@
       http://localhost:5173/grabar.html?ventanas → abre cada jugador en su propia ventana de 960×720.
       http://localhost:5173/grabar.html?auto → los dos juegan solos (IA en cada pestaña), para grabar sin teclado.
       Se puede añadir &limpio (sin el cartel de «Conectando…»).
+      Red lenta simulada en los dos: grabar.html?retraso=150&jitter=20&perdida=2 (ida y vuelta en ms, variación en ms, % de pérdidas).
     -->
     <style>
       html, body { margin: 0; background: #1a1726; overflow: hidden; }
@@ -23,7 +24,8 @@
   <body>
     <script>
       const page = new URLSearchParams(location.search);
-      const extra = ['auto', 'limpio'].filter((p) => page.has(p)).map((p) => '&' + p).join('');
+      const extra = ['auto', 'limpio'].filter((p) => page.has(p)).map((p) => '&' + p).join('')
+        + ['retraso', 'jitter', 'perdida'].filter((p) => page.has(p)).map((p) => `&${p}=${encodeURIComponent(page.get(p))}`).join('');
       const left = '/?online&teclas=wasd' + extra;
       const right = '/?online&teclas=flechas' + extra;
 

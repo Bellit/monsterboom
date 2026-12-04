@@ -924,7 +924,7 @@ export class BattleScene extends Phaser.Scene {
     this.roundText.setText(story
       ? `MUNDO ${levelLabel(story.pos).toUpperCase()}`
       : this.data_.online
-      ? `EN LÍNEA · RONDA ${this.data_.round}`
+      ? `EN LÍNEA · RONDA ${this.data_.round}${this.pingLabel(this.data_.online)}`
       : `RONDA ${this.data_.round} · GANA CON ${this.data_.settings.roundsToWin}`);
     const extras = [me.kick ? '🦶' : '', me.throw ? '✋' : '', me.shield ? '🛡️' : '', me.curse ? '☠️' : ''].join('');
 
@@ -971,6 +971,12 @@ export class BattleScene extends Phaser.Scene {
       this.chip(g, x, hud / 2, i, p.alive);
       this.winTexts[i].setOrigin(0, 0.5).setPosition(x + 12 * u, hud / 2).setText(String(this.data_.wins[i])).setAlpha(p.alive ? 1 : 0.5);
     });
+  }
+
+  /** Ping (ida y vuelta) para el marcador: « · PING 152 MS». */
+  private pingLabel(online: OnlineMatch): string {
+    const { ping } = online.client;
+    return ping === null ? '' : ` · PING ${ping} MS`;
   }
 
   /** Ficha de color de un jugador en el marcador. */

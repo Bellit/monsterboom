@@ -13,6 +13,7 @@ import { sfx } from './audio/sfx';
 import { music } from './audio/music';
 import { audio, type Bus } from './audio/engine';
 import { OnlineClient, serverUrl, type RoundMsg } from './net/client';
+import { lagFromParams } from './net/lag';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -149,6 +150,7 @@ function startMatch(settings: MatchSettings): void {
 // ?online=ws://otra-maquina:8787 para usar otro servidor.
 // &teclas=wasd o &teclas=flechas: la pestaña solo hace caso a esas teclas (modo grabación, grabar.html).
 // &auto: juega una IA en vez del teclado (grabar sin nadie delante). &limpio: sin el cartel de «Conectando…».
+// &retraso=150&jitter=20&perdida=2: red lenta simulada (ida y vuelta en ms, variación en ms, % de pérdidas).
 
 let online: OnlineClient | null = null;
 let onlineYou = 0;
@@ -156,7 +158,7 @@ let onlineYou = 0;
 function startOnline(): void {
   online?.close();
   stopIdle();
-  const client = (online = new OnlineClient(serverUrl(params.get('online'))));
+  const client = (online = new OnlineClient(serverUrl(params.get('online')), lagFromParams(params)));
   show(menu, false);
   resultActions.replaceChildren();
   resultTitle.style.color = '';

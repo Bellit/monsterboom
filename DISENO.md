@@ -117,8 +117,22 @@ El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en l�
 
 **Lo que falta.**
 - **Predicción del cliente.** Ahora tu monstruo tarda en responder lo mismo que la red (ida y vuelta + 100 ms). Lo siguiente es moverlo ya en tu pantalla con la misma lógica y corregirlo cuando llegue la foto del servidor (*client-side prediction* y *reconciliation*).
-- **Latencia de verdad.** Probarlo con retraso y pérdida simulados (100-200 ms) antes de salir a internet, y medir el ping en pantalla.
+- **Latencia de verdad.** Probarlo con retraso y pérdida simulados (100-200 ms) antes de salir a internet, y medir el ping en pantalla. *Hecho: ver capítulo 2.*
 - **Salas.** Ahora hay una sola sala y entrar reinicia la partida. Faltan salas con código, apodos, elegir monstruo, sala de espera y «listo», y qué pasa si alguien se va a mitad (ahora lo coge la IA).
 - **Fotos más ligeras.** Mandar solo lo que cambia (deltas) y en binario en vez de JSON.
 - **Despliegue.** Un servidor público con `wss://` (WebSocket seguro), ahora solo funciona en local. El juego sigue sin ser público.
 - **Detalles.** En línea la pausa no para la partida (solo deja quieto a tu monstruo); el sonido de la segunda ventana de `grabar.html` solo se activa al hacer clic en ella.
+
+### Capítulo 2 (en curso) · Internet, sin salir de casa
+
+**Qué hay.** Una red lenta de mentira para ver cómo iría el juego por internet: `?online&retraso=150&jitter=20&perdida=2` (también en `grabar.html`). El marcador enseña el ping de verdad, medido cada segundo.
+
+**Cómo funciona.**
+- **El retraso lo pone el navegador.** Cada mensaje que sale o entra espera en una cola (`src/net/lag.ts`) la mitad del ida y vuelta, más o menos el *jitter*. El servidor no se entera de nada.
+- **En TCP nada se pierde: se atasca.** WebSocket va sobre TCP, que vuelve a mandar lo perdido y entrega siempre en orden. Así que un mensaje «perdido» llega un reenvío tarde (como mínimo ~200 ms) y los que venían detrás esperan con él (*head-of-line blocking*). Se nota como un tirón de todo a la vez, no como un hueco.
+- **Ping.** Cada segundo el navegador manda un `ping` con su hora y el servidor lo devuelve en el acto, sin esperar al siguiente paso. Lo que tarda en volver es el ping.
+
+**Lo que he aprendido.**
+- Sin retraso el ping es 1 ms. Con `retraso=150` marca unos 190: el navegador, ocupado dibujando, tarda unos milisegundos más en atender cada temporizador. Es un instrumento de medida con su propio error.
+- Con 200 ms tu monstruo responde unos 300 ms tarde (el ida y vuelta más los 100 ms de interpolación). Se juega, pero se siente blando: es justo lo que debe arreglar la predicción del cliente.
+- En la prueba con `grabar.html?auto&retraso=200`, la primera ronda se acabó a los pocos segundos con una de las dos IA muerta. Lo más probable: decide con una foto vieja y llega tarde a escapar de las bombas. A las personas les pasará lo mismo.

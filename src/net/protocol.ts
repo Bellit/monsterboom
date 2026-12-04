@@ -27,11 +27,14 @@ export interface RoundInfo {
 
 export type ClientMsg =
   /** Dirección mantenida y si se ha pulsado la bomba desde el último mensaje. */
-  | { t: 'input'; dir: Dir; bomb: boolean };
+  | { t: 'input'; dir: Dir; bomb: boolean }
+  /** Para medir el ping: el servidor devuelve el mismo número en un «pong». */
+  | { t: 'ping'; n: number };
 
 export type ServerMsg =
   | { t: 'round'; round: RoundInfo; you: number; wins: number[]; roundNo: number; humans: boolean[] }
   | { t: 'humans'; humans: boolean[] }
+  | { t: 'pong'; n: number }
   | Snapshot
   | { t: 'full' };
 

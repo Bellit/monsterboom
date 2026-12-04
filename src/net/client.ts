@@ -1,8 +1,12 @@
 // Conexión del navegador con el servidor en línea.
 import type { PlayerInput } from '../core/types';
-import { DEFAULT_PORT, SnapshotBuffer, type ServerMsg } from './protocol';
+import { LagLine, type LagOptions } from './lag';
+import { DEFAULT_PORT, SnapshotBuffer, type ClientMsg, type ServerMsg } from './protocol';
 
 export type RoundMsg = Extract<ServerMsg, { t: 'round' }>;
+
+/** Cada cuánto se mide el ping (ms). */
+const PING_EVERY = 1000;
 
 /** Dirección del servidor: ?online=ws://… o, por defecto, el mismo ordenador en el puerto 8787. */
 export function serverUrl(param: string | null): string {
@@ -16,21 +20,44 @@ export class OnlineClient {
   onHumans: (humans: boolean[]) => void = () => {};
   /** Se ha cerrado la conexión (o no se ha podido abrir). `full`: la sala estaba llena. */
   onClose: (full: boolean) => void = () => {};
+  /** Último ping medido (ida y vuelta, en ms), o null si aún no hay. */
+  ping: number | null = null;
   private ws: WebSocket;
   private lastDir = -1;
   private full = false;
   private closed = false;
+  private pingTimer = 0;
+  /** Red lenta simulada (?online&retraso=…): un sentido para lo que sale y otro para lo que entra. */
+  private out: LagLine<string> | null = null;
+  private in: LagLine<string> | null = null;
 
-  constructor(readonly url: string) {
+  constructor(readonly url: string, readonly lag: LagOptions | null = null) {
     this.ws = new WebSocket(url);
-    this.ws.addEventListener('message', (e) => this.receive(JSON.parse(String(e.data)) as ServerMsg));
+    if (lag) {
+      this.out = new LagLine(lag, (data) => this.ws.readyState === WebSocket.OPEN && this.ws.send(data));
+      this.in = new LagLine(lag, (data) => this.receive(data));
+    }
+    this.ws.addEventListener('message', (e) => this.through(this.in, String(e.data), (d) => this.receive(d)));
+    this.ws.addEventListener('open', () => {
+      this.sendMsg({ t: 'ping', n: performance.now() });
+      this.pingTimer = window.setInterval(() => this.sendMsg({ t: 'ping', n: performance.now() }), PING_EVERY);
+    });
     this.ws.addEventListener('close', () => {
+      clearInterval(this.pingTimer);
       if (!this.closed) this.onClose(this.full);
       this.closed = true;
     });
   }
 
-  private receive(m: ServerMsg): void {
+  /** Pasa un mensaje por la red lenta si la hay; si no, lo entrega ya. */
+  private through(line: LagLine<string> | null, data: string, now: (d: string) => void): void {
+    if (!line) return now(data);
+    const wait = line.push(data, performance.now());
+    setTimeout(() => line.flush(performance.now()), wait);
+  }
+
+  private receive(data: string): void {
+    const m = JSON.parse(data) as ServerMsg;
     switch (m.t) {
       case 'round':
         this.buffer.clear();
@@ -43,10 +70,18 @@ export class OnlineClient {
       case 'humans':
         this.onHumans(m.humans);
         break;
+      case 'pong':
+        this.ping = Math.round(performance.now() - m.n);
+        break;
       case 'full':
         this.full = true;
         break;
     }
+  }
+
+  private sendMsg(msg: ClientMsg): void {
+    if (this.ws.readyState !== WebSocket.OPEN) return;
+    this.through(this.out, JSON.stringify(msg), (d) => this.ws.send(d));
   }
 
   /** Manda la entrada solo cuando cambia algo: dirección nueva o bomba pulsada. */
@@ -54,12 +89,13 @@ export class OnlineClient {
     if (input.dir === this.lastDir && !input.bomb) return;
     if (this.ws.readyState !== WebSocket.OPEN) return;
     this.lastDir = input.dir;
-    this.ws.send(JSON.stringify({ t: 'input', dir: input.dir, bomb: input.bomb }));
+    this.sendMsg({ t: 'input', dir: input.dir, bomb: input.bomb });
   }
 
   /** Cierra sin avisar a onClose (salida voluntaria). */
   close(): void {
     this.closed = true;
+    clearInterval(this.pingTimer);
     this.ws.close();
   }
 }

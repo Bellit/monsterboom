@@ -66,4 +66,12 @@ describe('sala', () => {
     expect(room.join(c)).toBeNull();
     expect(c.got).toEqual([{ t: 'full' }]);
   });
+
+  it('contesta al ping en el acto con el mismo número', () => {
+    const room = new Room(opts);
+    const a = conn();
+    room.join(a);
+    room.onMessage(0, { t: 'ping', n: 42 });
+    expect(a.got[a.got.length - 1]).toEqual({ t: 'pong', n: 42 });
+  });
 });

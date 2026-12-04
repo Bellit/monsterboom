@@ -84,7 +84,13 @@ export class Room {
 
   onMessage(id: number, msg: ClientMsg): void {
     const slot = this.slots[id];
-    if (!slot || msg.t !== 'input') return;
+    if (!slot) return;
+    if (msg.t === 'ping') {
+      // Se contesta en el acto, sin esperar al siguiente paso: así el ping mide solo la red.
+      if (typeof msg.n === 'number') slot.conn?.send({ t: 'pong', n: msg.n });
+      return;
+    }
+    if (msg.t !== 'input') return;
     if (typeof msg.dir === 'number' && msg.dir >= 0 && msg.dir <= 4) slot.dir = msg.dir;
     if (msg.bomb) slot.bomb = true;
   }
