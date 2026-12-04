@@ -9,7 +9,24 @@ npm install
 npm run dev
 ```
 
-Abre http://localhost:5173. `npm test` pasa los tests de la lógica y `npm run build` genera la versión publicable en `dist/`.
+Abre http://localhost:5173. `npm test` pasa los tests de la lógica y `npm run build` comprueba los tipos (también los del servidor) y genera la versión publicable en `dist/`.
+
+## En línea (prototipo, solo en local)
+
+Dos navegadores juegan la misma batalla, cada uno con su monstruo. Hacen falta dos terminales:
+
+```
+npm run server
+npm run dev
+```
+
+Luego abre http://localhost:5173/?online en dos pestañas (o el botón «Probar en línea» del menú, que solo sale en desarrollo). La primera pestaña es el jugador 0, la segunda el 1, y los huecos los lleva la IA. Cada vez que entra alguien empieza una partida nueva para que todos salgan a la vez.
+
+Opciones del servidor: `npm run server -- --players=2 --map=ice --time=60 --difficulty=hard --port=8787`. Con `--players=2` y dos pestañas no hay bots. Desde otro ordenador de la misma red: `http://IP-DEL-PC:5173/?online` (el cliente busca el servidor en la misma máquina que sirve la página, puerto 8787; o `?online=ws://IP:8787`).
+
+**Para grabar**: http://localhost:5173/grabar.html pone los dos jugadores lado a lado, 960×720 cada uno (1920×720 en total). Un solo teclado para los dos: WASD + espacio a la izquierda, flechas + Enter a la derecha. Con `grabar.html?ventanas` se abren en dos ventanas sueltas de 960×720. También vale abrir a mano `/?online&teclas=wasd` y `/?online&teclas=flechas`.
+
+El servidor (`server/`) usa la misma lógica que el juego (`src/core`); el protocolo compartido está en `src/net/protocol.ts`. Lo que se ha aprendido y lo que falta, en [DISENO.md](DISENO.md#diario-del-multijugador).
 
 ## Publicar
 
@@ -23,7 +40,9 @@ Compila, pasa por `dist/` y lo sube con `wrangler` (hace falta tener sesión ini
 
 ## Estructura
 
-- `src/core/` — lógica del juego (mapa, movimiento, bombas, IA). TypeScript puro, sin Phaser: se reutilizará en el servidor online.
+- `src/core/` — lógica del juego (mapa, movimiento, bombas, IA). TypeScript puro, sin Phaser: la usa también el servidor en línea.
+- `src/net/` — protocolo en línea (instantáneas, interpolación) y conexión del navegador.
+- `server/` — servidor en línea (Node + WebSocket) y su sala.
 - `src/scenes/` — dibujado con Phaser (de momento formas simples).
 - `src/core/maps.ts` — mapas temáticos (también se pueden escribir como texto).
 - `src/core/story.ts` — mundos, niveles y enemigos del modo historia (para añadir niveles basta con añadir datos).

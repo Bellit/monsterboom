@@ -48,10 +48,10 @@ Juego web de acción en cuadrícula con bombas, protagonizado por monstruos. Per
 - **3 vidas**; al perderlas se repite el mundo actual. Progreso **guardado automáticamente** en el navegador.
 - **Tiempo límite** con castigo suave: al acabarse aparecen enemigos rápidos extra que te persiguen.
 
-## Online (fase futura)
+## Online
 - **Salas privadas con código** para jugar con amigos.
 - **Sin cuentas**: solo un apodo.
-- Servidor con autoridad (Colyseus, Node.js): la lógica del juego se ejecuta en el servidor.
+- Servidor con autoridad: la lógica del juego se ejecuta en el servidor. El primer prototipo está hecho a mano (Node + `ws`) para aprender cómo funciona por dentro; más adelante se decidirá si pasar a Colyseus o seguir así.
 
 ## Objetivo del proyecto
 - De momento, personal y para amigos. Si funciona, quizá se monetice más adelante, así que todo el arte, la música y las librerías deben tener licencias que lo permitan.
@@ -60,7 +60,7 @@ Juego web de acción en cuadrícula con bombas, protagonizado por monstruos. Per
 - **TypeScript + Vite + Phaser 3.**
 - La **lógica del juego** (`src/core`) es TypeScript puro, sin Phaser ni DOM, y avanza a paso fijo. Así se puede mover al servidor sin reescribirla.
 - El **dibujado** (`src/scenes`) solo lee el estado de la lógica y lo pinta.
-- Las entradas (teclado, táctil, IA y en el futuro la red) se traducen todas a la misma estructura de "intención": dirección + poner bomba.
+- Las entradas (teclado, táctil, IA y red) se traducen todas a la misma estructura de "intención": dirección + poner bomba.
 
 ## Fases
 1. **Prototipo de batalla**: mapa, movimiento, bombas, explosiones, bloques, power-ups básicos y rivales con IA. ✅
@@ -88,4 +88,37 @@ Juego web de acción en cuadrícula con bombas, protagonizado por monstruos. Per
    - ✅ Guardado automático en el navegador al empezar cada nivel
    - Pendiente: equilibrar la dificultad jugando, pantalla de final, más tipos de jefe
 4. Arte, sonido y pulido.
-5. Online con Colyseus.
+5. **Online** ← *prototipo en local*
+   - ✅ Capítulo 1: dos navegadores en la misma batalla (servidor autoritativo, instantáneas e interpolación). Ver el diario abajo
+   - Pendiente: predicción del cliente, salas con código, apodos, publicarlo en un servidor
+
+## Diario del multijugador
+
+El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en línea. Cada paso se apunta aquí (y se cuenta en Instagram como «Diario del multijugador»).
+
+### Capítulo 1 · Dos pantallas, una partida (diciembre de 2026)
+
+**Qué hay.** `npm run server` arranca un servidor Node con WebSocket. Cada pestaña con `?online` es un jugador: el primero que entra es el 0, el segundo el 1, y los huecos los lleva la IA. Los dos monstruos se mueven, ponen bombas y mueren en la misma partida, y cada pantalla ve lo mismo. `grabar.html` pone dos jugadores de 960×720 lado a lado para grabarlo con un solo teclado.
+
+**Cómo funciona.**
+- **El servidor manda (servidor autoritativo).** Solo el servidor simula. Cada navegador manda lo que quiere hacer —dirección y «bomba»—, nunca dónde está. Así nadie puede hacer trampas diciendo «estoy aquí» o «no me ha tocado».
+- **La misma lógica en los dos sitios.** La lógica del juego (`src/core`) se escribió desde el principio sin Phaser ni navegador, a paso fijo de 1/60 s, con azar con semilla y una entrada común a teclado, IA y red. Gracias a eso el servidor la importa tal cual: no se ha reescrito ni una regla. Fue la decisión más rentable del proyecto.
+- **El mapa no viaja.** El servidor manda la semilla y cada navegador genera el mismo mapa. Misma semilla, mismo mapa: es la parte determinista.
+- **Fotos 20 veces por segundo.** El servidor simula 60 pasos por segundo pero manda una «instantánea» cada 3 pasos (posiciones, bombas, llamas, casillas, power-ups y eventos para sonidos y efectos). El navegador no simula: copia la foto en su partida y la dibuja con la misma escena de siempre.
+- **Interpolación.** 20 fotos por segundo a pelo se ven a saltos. El navegador dibuja 100 ms en el pasado y así siempre tiene dos fotos entre las que mezclar posiciones: el movimiento queda suave. Si un monstruo salta más de una casilla (portal), no se interpola: se teletransporta.
+- **El reloj del servidor.** Cada foto lleva su número de paso. El navegador estima la diferencia entre su reloj y el del servidor y la suaviza, porque los paquetes no llegan a ritmo perfecto (*jitter*) y si no el dibujo tiembla.
+- **Probar sin red.** La sala del servidor no sabe qué es un WebSocket: recibe «conexiones» con un `send()`. Así los tests la prueban entera sin abrir puertos.
+
+**Lo que he aprendido.**
+- Separar lógica y dibujo desde el día uno es lo que hace posible el multijugador después. Sin eso habría que reescribir el juego.
+- Una pulsación corta se puede perder: la bomba se guarda hasta el siguiente paso del servidor para que no se escape entre dos pasos.
+- Hasta en local hay retraso: lo que ves ya pasó hace unos 100 ms (el de la interpolación) más lo que tarde la red. En local no se nota; por internet sí se notará.
+- Las fotos completas en JSON son fáciles de leer pero gordas: unos 2 KB por foto con 2 jugadores, 2,5 KB con 4 y 4 KB con 8 (de 40 a 80 KB/s por persona). Vale para aprender; para internet habrá que adelgazarlas.
+
+**Lo que falta.**
+- **Predicción del cliente.** Ahora tu monstruo tarda en responder lo mismo que la red (ida y vuelta + 100 ms). Lo siguiente es moverlo ya en tu pantalla con la misma lógica y corregirlo cuando llegue la foto del servidor (*client-side prediction* y *reconciliation*).
+- **Latencia de verdad.** Probarlo con retraso y pérdida simulados (100-200 ms) antes de salir a internet, y medir el ping en pantalla.
+- **Salas.** Ahora hay una sola sala y entrar reinicia la partida. Faltan salas con código, apodos, elegir monstruo, sala de espera y «listo», y qué pasa si alguien se va a mitad (ahora lo coge la IA).
+- **Fotos más ligeras.** Mandar solo lo que cambia (deltas) y en binario en vez de JSON.
+- **Despliegue.** Un servidor público con `wss://` (WebSocket seguro), ahora solo funciona en local. El juego sigue sin ser público.
+- **Detalles.** En línea la pausa no para la partida (solo deja quieto a tu monstruo); el sonido de la segunda ventana de `grabar.html` solo se activa al hacer clic en ella.
