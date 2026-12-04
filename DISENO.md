@@ -144,6 +144,13 @@ El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en l�
 - Hacer que el servidor espere en vez de adivinar es la clave para que la predicción cuadre. El precio lo pagan los demás: cuando tu red da un tirón, te ven a saltos.
 
 **Lo que falta.**
-- **Tus bombas, al momento.** Tu monstruo va en el presente, pero tu bomba aparece cuando llega la foto (ida y vuelta + 100 ms después) y en el sitio donde la pusiste, que ya has dejado atrás. Habría que predecir también tu bomba, o al menos su sonido.
+- **Tus bombas, al momento.** Tu monstruo va en el presente, pero tu bomba aparece cuando llega la foto (ida y vuelta + 100 ms después) y en el sitio donde la pusiste, que ya has dejado atrás. Habría que predecir también tu bomba, o al menos su sonido. *Hecho: ver más abajo.*
+- **Patadas y lanzamientos.** Si pateas o lanzas una bomba, se ve rodar o volar cuando llega la foto: esas no se predicen todavía.
+
+**Tus bombas, también al momento.**
+- Tu copia de la partida ya ponía la bomba al predecir (la misma lógica la pone). Faltaba enseñarla: las bombas tuyas quietas que hay en tu copia y que la foto del pasado aún no tiene se añaden al dibujo. Si el servidor no la pone (por ejemplo, porque ya no te quedaban), desaparece sola con la siguiente foto.
+- El sonido suena al pulsar. Cuando la bomba llega en una foto, su sonido no se repite: cada bomba predicha se «gasta» una vez al confirmarla.
+- La mecha de tus bombas también corre en tu copia, para que la bomba palpite igual que las demás. Explotar, explota solo en el servidor.
+- En la prueba con 800 ms de retraso, el sonido salió a los 10 ms de pulsar y la bomba ya se veía antes de que llegara ninguna foto con ella.
 - **Presente y pasado mezclados.** Tú vas por delante del resto de la partida: ves las llamas un poco tarde respecto a ti. Una llama que en tu pantalla aún no te ha tocado puede matarte en el servidor.
 - **Medirlo por internet de verdad**, cuando haya despliegue.

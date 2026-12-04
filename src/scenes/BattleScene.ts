@@ -289,6 +289,7 @@ export class BattleScene extends Phaser.Scene {
     if (online && this.predictor) {
       // No se simula la partida: se dibuja la foto que toca (interpolada, un poco en el pasado).
       // Solo tu monstruo va en el presente: se mueve ya con tu entrada y se corrige con cada foto.
+      const predict = online.predict !== false;
       const latest = online.client.buffer.latest;
       if (latest) this.predictor.reconcile(latest);
       this.acc += dt;
@@ -297,11 +298,15 @@ export class BattleScene extends Phaser.Scene {
         const input = this.paused ? NO_INPUT
           : this.autoBot ? this.autoBot.update(this.match, STEP)
           : controls.read();
-        this.predictor.step(online.client.sendInput(input), input);
+        const placed = this.predictor.step(online.client.sendInput(input), input);
+        // Tu bomba suena en cuanto la pones, no cuando llega la foto.
+        if (predict) for (const e of placed) this.onEvent(e);
         this.acc -= STEP;
       }
-      for (const e of online.client.buffer.sample(this.match, performance.now()) ?? []) this.onEvent(e);
-      if (online.predict !== false) this.predictor.draw(this.match, dt);
+      for (const e of online.client.buffer.sample(this.match, performance.now()) ?? []) {
+        if (!(predict && this.predictor.alreadyPlayed(e))) this.onEvent(e);
+      }
+      if (predict) this.predictor.draw(this.match, dt);
     } else {
       this.acc += dt;
       while (this.acc >= STEP) {

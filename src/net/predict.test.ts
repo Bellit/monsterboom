@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Game, STEP, BASE_SPEED } from '../core/game';
 import type { PlayerInput } from '../core/types';
-import { takeSnapshot } from './protocol';
+import { applySnapshot, takeSnapshot } from './protocol';
 import { Predictor } from './predict';
 
 const ROUND = { players: 2, seed: 7, roundTime: 120, map: 'classic' as const };
@@ -57,6 +57,40 @@ describe('predicción del cliente', () => {
     expect(display.players[0].x).toBeCloseTo(snap.players[0].x + 6 * BASE_SPEED * STEP, 2);
     for (let i = 0; i < 30; i++) pred.draw(display, STEP);
     expect(display.players[0].x).toBeCloseTo(snap.players[0].x, 1);
+  });
+
+  it('tu bomba sale ya: suena una vez y se dibuja antes de que llegue la foto', () => {
+    const server = playing();
+    const pred = new Predictor(ROUND, 0);
+    pred.reconcile(takeSnapshot(server, 1, [], [0, 0]));
+    const placed = pred.step(1, { dir: 0, bomb: true });
+    expect(placed).toEqual([{ type: 'bomb', x: 1, y: 1 }]);
+    // La foto del pasado aún no la tiene, pero en el dibujo ya está.
+    const display = new Game(ROUND);
+    applySnapshot(display, takeSnapshot(server, 1, []));
+    pred.draw(display, STEP);
+    expect(display.bombs.map((b) => [b.tx, b.ty, b.owner])).toEqual([[1, 1, 0]]);
+    pred.draw(display, STEP);
+    expect(display.bombs).toHaveLength(1); // no se duplica
+    // El servidor la pone y avisa: ese sonido ya se oyó.
+    server.step([{ dir: 0, bomb: true }, STILL]);
+    const event = server.events.find((e) => e.type === 'bomb')!;
+    expect(pred.alreadyPlayed(event)).toBe(true);
+    expect(pred.alreadyPlayed(event)).toBe(false);
+  });
+
+  it('si el servidor no puso tu bomba, desaparece al llegar la foto', () => {
+    const server = playing();
+    const pred = new Predictor(ROUND, 0);
+    pred.reconcile(takeSnapshot(server, 1, [], [0, 0]));
+    pred.step(1, { dir: 0, bomb: true });
+    expect(pred.game.bombs).toHaveLength(1);
+    // El servidor confirma la entrada 1 pero sin bomba (por ejemplo, ya no te quedaban).
+    pred.reconcile(takeSnapshot(server, 4, [], [1, 0]));
+    expect(pred.game.bombs).toHaveLength(0);
+    const display = new Game(ROUND);
+    pred.draw(display, STEP);
+    expect(display.bombs).toHaveLength(0);
   });
 
   it('una foto vieja o repetida no deshace nada', () => {
