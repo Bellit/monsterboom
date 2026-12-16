@@ -60,7 +60,16 @@ export type LobbyMsg = {
   lastWinner: string | null;
 };
 
-export type ErrorReason = 'full' | 'notFound' | 'started' | 'badCode';
+export type ErrorReason = 'full' | 'notFound' | 'started' | 'badCode' | 'busy' | 'quota';
+
+/**
+ * Entradas que se juntan en cada mensaje (60 pasos por segundo → 20 mensajes por segundo).
+ * Lo que manda cada jugador es lo que más gasta del cupo del servidor; tu monstruo no lo nota
+ * gracias a la predicción, y los demás te ven como mucho 2 pasos (33 ms) más tarde.
+ */
+export const INPUT_BATCH = 3;
+/** Más entradas que esto en un mensaje no se aceptan. */
+export const MAX_STEPS_PER_MSG = 10;
 
 export type ClientMsg =
   /** Crear una sala nueva (el servidor elige el código). */
@@ -72,7 +81,8 @@ export type ClientMsg =
   /** Cambios del anfitrión. */
   | { t: 'settings'; settings: Partial<RoomSettings> }
   /** La entrada de un paso. `seq` la numera para que el servidor diga hasta cuál ha aplicado. */
-  | { t: 'input'; seq: number; dir: Dir; bomb: boolean }
+  /** Varias entradas seguidas (una por paso): la primera es la número seq, la siguiente seq + 1… Cada una, [dirección, bomba 0/1]. */
+  | { t: 'input'; seq: number; steps: [Dir, 0 | 1][] }
   /** Para medir el ping: el servidor devuelve el mismo número en un «pong». */
   | { t: 'ping'; n: number };
 

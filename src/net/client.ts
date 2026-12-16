@@ -2,7 +2,7 @@
 import type { PlayerInput } from '../core/types';
 import { LagLine, type LagOptions } from './lag';
 import {
-  DEFAULT_PORT, SnapshotBuffer, type ClientMsg, type ErrorReason, type LobbyMsg, type RoundMsg, type ServerMsg,
+  DEFAULT_PORT, INPUT_BATCH, SnapshotBuffer, type ClientMsg, type ErrorReason, type LobbyMsg, type RoundMsg, type ServerMsg,
 } from './protocol';
 
 /** Cada cuánto se mide el ping (ms). */
@@ -31,6 +31,8 @@ export class OnlineClient {
   private ws: WebSocket;
   /** Número de la última entrada mandada. No se reinicia entre rondas: el servidor solo acepta números crecientes. */
   private seq = 0;
+  /** Entradas que aún no se han mandado (se mandan de INPUT_BATCH en INPUT_BATCH). */
+  private batch: [PlayerInput['dir'], 0 | 1][] = [];
   private closed = false;
   private pingTimer = 0;
   /** Red lenta simulada (?online&retraso=…): un sentido para lo que sale y otro para lo que entra. */
@@ -97,10 +99,17 @@ export class OnlineClient {
     this.through(this.out, JSON.stringify(msg), (d) => this.ws.send(d));
   }
 
-  /** Manda la entrada de un paso (una por paso, numeradas) y devuelve su número. */
+  /**
+   * Apunta la entrada de un paso (una por paso, numeradas) y devuelve su número.
+   * Se mandan juntas cada INPUT_BATCH pasos, para gastar menos mensajes.
+   */
   sendInput(input: PlayerInput): number {
     const seq = ++this.seq;
-    this.sendMsg({ t: 'input', seq, dir: input.dir, bomb: input.bomb });
+    this.batch.push([input.dir, input.bomb ? 1 : 0]);
+    if (this.batch.length >= INPUT_BATCH) {
+      this.sendMsg({ t: 'input', seq: seq - this.batch.length + 1, steps: this.batch });
+      this.batch = [];
+    }
     return seq;
   }
 

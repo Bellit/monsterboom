@@ -175,6 +175,12 @@ El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en l�
 - Con salas aparece la pregunta de quién eres. Hasta ahora eras «el que tiene esta conexión»; si se corta, eres otro. El token es lo que hace que sigas siendo tú.
 - En la prueba, recargar las dos pestañas a mitad de ronda las devolvió a su monstruo sin cortar la partida.
 
+**Topes para el plan gratuito de Cloudflare (16 de diciembre).** Para publicarlo, la idea es un Durable Object de Cloudflare con todas las salas dentro. En el plan gratuito hay 100.000 peticiones y 13.000 GB·s al día, y si se acaban da errores hasta las 00:00 UTC, sin cobrar nada. Un solo objeto encendido las 24 horas gasta 11.059 GB·s, así que el tiempo no se acaba. Lo que se acaba son las peticiones: cada conexión cuenta 1 y cada 20 mensajes de un jugador, 1 más (los del servidor son gratis).
+- **Entradas de 3 en 3.** El navegador junta 3 entradas en cada mensaje (20 mensajes por segundo en vez de 60): 1 petición por segundo por persona en vez de 3. Tu monstruo no lo nota por la predicción; los demás te ven como mucho 33 ms más tarde. El servidor acepta hasta 10 entradas por mensaje y su cola, ahora de 6, cabe dos mensajes.
+- **3 salas y 12 personas a la vez** (`MAX_ROOMS`, `MAX_PEOPLE`). Con todo lleno sin parar, el cupo dura unas 2,3 horas; una partida de 4 personas de unos 4 minutos gasta unas 1.100 peticiones (unas 90 partidas al día). Quien vuelve con su token entra aunque esté lleno: su sitio ya era suyo. Una sala sin nadie deja su hueco a una nueva.
+- **Cupo diario** (`--cupo=90000`): el vestíbulo cuenta lo que se gasta y, al llegar, no deja crear salas ni entrar a nadie nuevo hasta el día siguiente (UTC). Las partidas en marcha siguen, para no cortar a nadie a medias; el margen de 10.000 está para eso.
+- **Por comprobar al desplegar:** que la regla de 20 mensajes = 1 petición también valga en el plan gratuito (la documentación no lo deja claro; si no vale, sale 20 veces peor), y qué límite de cálculo tiene cada paso del bucle (10 ms o 30 s según la página).
+
 **Lo que falta.**
 - **Entrar a mitad.** Con la partida en marcha no se puede entrar (ni mirar): habría que poder esperar en la sala a la siguiente partida, o verla como espectador.
 - **Echar a alguien o pasar el anfitrión.** Si el anfitrión se va, lo es el siguiente que entró, pero no se puede elegir.

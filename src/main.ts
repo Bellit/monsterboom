@@ -184,6 +184,8 @@ const ERRORS: Record<ErrorReason, string> = {
   notFound: 'No hay ninguna sala con ese código.',
   started: 'Esa sala está en plena partida. Prueba cuando acabe.',
   badCode: 'Ese código no vale: son 4 letras.',
+  busy: 'Ahora mismo el servidor está lleno. Prueba en un rato.',
+  quota: 'Por hoy se han acabado las partidas en línea. Vuelve mañana.',
 };
 
 let online: OnlineClient | null = null;

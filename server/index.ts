@@ -2,6 +2,7 @@
 //   npm run server                     → salas con código; por defecto 4 monstruos, mapa clásico, 2:00
 //   npm run server -- --players=2 --map=ice --time=60 --rounds=2 --difficulty=hard --port=8787
 // Las opciones son lo que trae cada sala nueva; luego el anfitrión lo cambia en la sala de espera.
+// Topes: --salas=3 --personas=12 (a la vez) y --cupo=90000 (peticiones al día; sin él, no hay cupo).
 //
 // Ejecuta la misma lógica que el juego (src/core) a 60 pasos por segundo
 // y manda a cada navegador unas 20 instantáneas por segundo.
@@ -11,7 +12,7 @@ import { STEP } from '../src/core/game';
 import { MAPS, type MapId } from '../src/core/maps';
 import type { Difficulty } from '../src/core/types';
 import { DEFAULT_PORT, type ClientMsg, type ServerMsg } from '../src/net/protocol';
-import { Lobby } from './lobby';
+import { Lobby, MAX_PEOPLE, MAX_ROOMS } from './lobby';
 import { MAX_PLAYERS, ROUND_TIMES } from './room';
 
 function arg(name: string): string | undefined {
@@ -27,7 +28,13 @@ const roundTime = ROUND_TIMES.includes(Number(arg('time'))) ? Number(arg('time')
 const roundsToWin = Math.min(3, Math.max(1, Number(arg('rounds')) || 2));
 const difficulty = (['easy', 'normal', 'hard'].includes(arg('difficulty') ?? '') ? arg('difficulty') : 'normal') as Difficulty;
 
-const lobby = new Lobby({ players, map, roundTime, roundsToWin }, { difficulty, log: (line) => console.log(line) });
+// Topes: salas y personas a la vez, y cupo diario de peticiones (sin cupo si no se pide).
+const maxRooms = Number(arg('salas')) || MAX_ROOMS;
+const maxPeople = Number(arg('personas')) || MAX_PEOPLE;
+const dailyQuota = Number(arg('cupo')) || undefined;
+const lobby = new Lobby({ players, map, roundTime, roundsToWin }, {
+  difficulty, maxRooms, maxPeople, dailyQuota, log: (line) => console.log(line),
+});
 const wss = new WebSocketServer({ port });
 
 wss.on('connection', (ws: WebSocket) => {
@@ -63,4 +70,5 @@ setInterval(() => {
 }, 4);
 
 console.log(`Boom Monsters en línea: ws://localhost:${port} · salas de ${players} monstruos · mapa ${map} · ${roundTime} s`);
+console.log(`Topes: ${maxRooms} salas y ${maxPeople} personas a la vez${dailyQuota ? ` · cupo de ${dailyQuota} peticiones al día` : ''}.`);
 console.log('Abre el juego con «npm run dev» y entra en http://localhost:5173/?online para crear una sala.');

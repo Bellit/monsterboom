@@ -7,7 +7,7 @@ import { BotBrain } from '../src/core/ai';
 import type { Difficulty, GameEvent, PlayerInput } from '../src/core/types';
 import { MAPS } from '../src/core/maps';
 import {
-  SNAP_EVERY, cleanName, takeSnapshot,
+  INPUT_BATCH, MAX_STEPS_PER_MSG, SNAP_EVERY, cleanName, takeSnapshot,
   type ClientMsg, type ErrorReason, type LobbyMsg, type RoomSettings, type RoundInfo, type ServerMsg,
 } from '../src/net/protocol';
 
@@ -28,8 +28,11 @@ export interface RoomOptions {
 export const MAX_PLAYERS = 8;
 /** Cuántos monstruos hay (índices de MONSTERS en el navegador). */
 export const MONSTER_COUNT = 8;
-/** Si se juntan más entradas que esto (tras un atasco de la red), se aplican de golpe para no ir con retraso. */
-export const MAX_QUEUE = 3;
+/**
+ * Si se juntan más entradas que esto (tras un atasco de la red), se aplican de golpe para no ir con retraso.
+ * Llegan de INPUT_BATCH en INPUT_BATCH, así que caben dos mensajes.
+ */
+export const MAX_QUEUE = 2 * INPUT_BATCH;
 export const ROUND_TIMES = [60, 90, 120, 180];
 
 export interface Member {
@@ -143,9 +146,14 @@ export class Room {
         return;
       case 'input': {
         if (this.phase !== 'playing' || member.slot < 0) return;
-        if (typeof msg.seq !== 'number' || !(msg.seq > (member.queue.at(-1)?.seq ?? member.ack))) return;
-        const dir = Number.isInteger(msg.dir) && msg.dir >= 0 && msg.dir <= 4 ? msg.dir : 0;
-        member.queue.push({ seq: msg.seq, input: { dir, bomb: !!msg.bomb } });
+        if (!Number.isInteger(msg.seq) || !Array.isArray(msg.steps) || msg.steps.length > MAX_STEPS_PER_MSG) return;
+        msg.steps.forEach((step, i) => {
+          const seq = msg.seq + i;
+          // Solo entradas nuevas, en orden (una repetida o vieja se ignora).
+          if (!(seq > (member.queue.at(-1)?.seq ?? member.ack)) || !Array.isArray(step)) return;
+          const dir = Number.isInteger(step[0]) && step[0] >= 0 && step[0] <= 4 ? step[0] : 0;
+          member.queue.push({ seq, input: { dir, bomb: step[1] === 1 } });
+        });
         return;
       }
       case 'member':

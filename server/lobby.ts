@@ -6,6 +6,28 @@ import { Room, type Conn, type Member, type RoomOptions } from './room';
 
 /** Una sala sin nadie conectado se cierra tras este tiempo (para dar margen a recargar la página). */
 export const EMPTY_ROOM_TTL = 60;
+/**
+ * Topes del servidor, pensados para el plan gratuito de Cloudflare (100.000 peticiones al día):
+ * cada persona jugando gasta ~1 petición por segundo. Las plazas vacías las lleva la IA.
+ */
+export const MAX_ROOMS = 3;
+export const MAX_PEOPLE = 12;
+/** Cuántos mensajes de los jugadores cuentan como una petición (así lo cuenta Cloudflare). */
+export const MESSAGES_PER_REQUEST = 20;
+
+export interface LobbyOptions extends RoomOptions {
+  code?: () => string;
+  log?: (line: string) => void;
+  maxRooms?: number;
+  maxPeople?: number;
+  /**
+   * Cupo diario de peticiones (cada conexión cuenta 1 y cada mensaje 1/20). Al llegar, no se crean
+   * salas ni entra gente nueva hasta el día siguiente (UTC); las partidas en marcha siguen.
+   */
+  dailyQuota?: number;
+  /** Reloj (ms), para los tests. */
+  now?: () => number;
+}
 
 /** Lo que el servidor sabe de cada conexión: en qué sala está y quién es. */
 export interface Session {
@@ -17,16 +39,52 @@ export class Lobby {
   readonly rooms = new Map<string, Room>();
   /** Segundos que lleva vacía cada sala. */
   private emptyFor = new Map<string, number>();
+  /** Peticiones gastadas hoy, y qué día es (días desde 1970, en UTC). */
+  private used = 0;
+  private day = -1;
 
   constructor(
     private readonly defaults: RoomSettings,
-    private readonly opts: RoomOptions & { code?: () => string; log?: (line: string) => void },
+    private readonly opts: LobbyOptions,
   ) {}
 
+  /** Personas en las salas (también las que se han caído a mitad de partida: su sitio se guarda). */
+  get people(): number {
+    let n = 0;
+    for (const r of this.rooms.values()) n += r.members.length;
+    return n;
+  }
+
+  /** Peticiones gastadas hoy. */
+  get usedToday(): number {
+    this.count(0);
+    return this.used;
+  }
+
+  private count(requests: number): void {
+    const day = Math.floor((this.opts.now?.() ?? Date.now()) / 86_400_000);
+    if (day !== this.day) {
+      this.day = day;
+      this.used = 0;
+    }
+    this.used += requests;
+  }
+
+  private get overQuota(): boolean {
+    return this.opts.dailyQuota !== undefined && this.usedToday >= this.opts.dailyQuota;
+  }
+
   connect(conn: Conn): Session {
+    this.count(1);
     let room: Room | null = null;
     let member: Member | null = null;
     const enter = (r: Room, req: { name?: unknown; monster?: unknown; token?: unknown }) => {
+      // Quien vuelve con su token ya tenía sitio: los topes no le afectan.
+      const back = typeof req.token === 'string' && r.members.some((m) => m.token === req.token && !m.conn);
+      if (!back) {
+        if (this.overQuota) return conn.send({ t: 'error', reason: 'quota' });
+        if (this.people >= (this.opts.maxPeople ?? MAX_PEOPLE)) return conn.send({ t: 'error', reason: 'busy' });
+      }
       const res = r.join(conn, req);
       if ('error' in res) {
         conn.send({ t: 'error', reason: res.error });
@@ -39,18 +97,22 @@ export class Lobby {
     };
     return {
       onMessage: (msg) => {
+        this.count(1 / MESSAGES_PER_REQUEST);
         if (!msg || typeof msg !== 'object') return;
         if (room && member) {
           room.onMessage(member, msg);
           return;
         }
         if (msg.t === 'create') {
-          enter(this.createRoom(), msg);
+          const r = this.tryCreate();
+          if (typeof r === 'string') return conn.send({ t: 'error', reason: r });
+          enter(r, msg);
         } else if (msg.t === 'join') {
           const code = cleanCode(msg.code);
           if (!code) return conn.send({ t: 'error', reason: 'badCode' });
-          const r = this.rooms.get(code) ?? (msg.create ? this.createRoom(code) : null);
+          const r = this.rooms.get(code) ?? (msg.create ? this.tryCreate(code) : null);
           if (!r) return conn.send({ t: 'error', reason: 'notFound' });
+          if (typeof r === 'string') return conn.send({ t: 'error', reason: r });
           enter(r, msg);
         }
       },
@@ -78,6 +140,23 @@ export class Lobby {
         this.opts.log?.(`Sala ${code}: cerrada`);
       }
     }
+  }
+
+  /** Crea una sala si caben (o dice por qué no). Las salas sin nadie dentro dejan su hueco. */
+  private tryCreate(code?: string): Room | 'busy' | 'quota' {
+    if (this.overQuota) return 'quota';
+    if (this.rooms.size >= (this.opts.maxRooms ?? MAX_ROOMS)) {
+      for (const [c, r] of this.rooms) {
+        if (r.members.length === 0) {
+          this.rooms.delete(c);
+          this.emptyFor.delete(c);
+          this.opts.log?.(`Sala ${c}: cerrada (hacía falta el hueco)`);
+          break;
+        }
+      }
+      if (this.rooms.size >= (this.opts.maxRooms ?? MAX_ROOMS)) return 'busy';
+    }
+    return this.createRoom(code);
   }
 
   private createRoom(code = this.newCode()): Room {

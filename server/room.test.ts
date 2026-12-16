@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Room } from './room';
+import { MAX_QUEUE, Room } from './room';
 import { BASE_SPEED, STEP } from '../src/core/game';
-import type { LobbyMsg, RoundMsg, ServerMsg, Snapshot } from '../src/net/protocol';
+import { MAX_STEPS_PER_MSG, type ClientMsg, type LobbyMsg, type RoundMsg, type ServerMsg, type Snapshot } from '../src/net/protocol';
+import type { Dir } from '../src/core/types';
 
 function conn() {
   const got: ServerMsg[] = [];
@@ -33,13 +34,18 @@ function playing(players = 2) {
   return { r, a, b, ma: ma.member, mb: mb.member };
 }
 
+/** Una entrada suelta, como la manda el navegador (en un mensaje de una sola). */
+function inp(seq: number, dir: Dir, bomb: boolean): ClientMsg {
+  return { t: 'input', seq, steps: [[dir, bomb ? 1 : 0]] };
+}
+
 /** Avanza hasta que se acaba la cuenta atrás, con una entrada vacía por paso para cada uno. */
 function pastCountdown(p: ReturnType<typeof playing>) {
   let seq = 0;
   while (p.r.current!.phase !== 'playing') {
     seq++;
-    p.r.onMessage(p.ma, { t: 'input', seq, dir: 0, bomb: false });
-    p.r.onMessage(p.mb, { t: 'input', seq, dir: 0, bomb: false });
+    p.r.onMessage(p.ma, inp(seq, 0, false));
+    p.r.onMessage(p.mb, inp(seq, 0, false));
     p.r.tick();
   }
   return seq;
@@ -141,8 +147,8 @@ describe('partida', () => {
     let seq = pastCountdown(p);
     for (let i = 0; i < 30; i++) {
       seq++;
-      p.r.onMessage(p.ma, { t: 'input', seq, dir: 4, bomb: false }); // derecha
-      p.r.onMessage(p.mb, { t: 'input', seq, dir: 1, bomb: i === 0 }); // arriba, y una bomba
+      p.r.onMessage(p.ma, inp(seq, 4, false)); // derecha
+      p.r.onMessage(p.mb, inp(seq, 1, i === 0)); // arriba, y una bomba
       p.r.tick();
     }
     expect(p.r.current!.players[0].x).toBeGreaterThan(x0);
@@ -157,7 +163,7 @@ describe('partida', () => {
     const x0 = p.r.current!.players[0].x;
     for (let i = 0; i < 30; i++) p.r.tick(); // no llega nada: se queda quieto
     expect(p.r.current!.players[0].x).toBe(x0);
-    for (let i = 1; i <= 3; i++) p.r.onMessage(p.ma, { t: 'input', seq: seq + i, dir: 4, bomb: false });
+    for (let i = 1; i <= 3; i++) p.r.onMessage(p.ma, inp(seq + i, 4, false));
     for (let i = 0; i < 6; i++) p.r.tick();
     expect(p.r.current!.players[0].x).toBeGreaterThan(x0);
     expect(p.a.last('snap')!.ack[0]).toBe(seq + 3);
@@ -167,14 +173,28 @@ describe('partida', () => {
     const p = playing();
     const seq = pastCountdown(p);
     const x0 = p.r.current!.players[0].x;
-    // Llegan 10 a la vez: en un paso se aplican las 7 que sobran de la cola, más la que toca.
-    for (let i = 1; i <= 10; i++) p.r.onMessage(p.ma, { t: 'input', seq: seq + i, dir: 4, bomb: false });
+    // Llegan 10 a la vez: en un paso se aplican las que sobran (10 - MAX_QUEUE) de la cola, más la que toca.
+    for (let i = 1; i <= 10; i++) p.r.onMessage(p.ma, inp(seq + i, 4, false));
     p.r.tick();
     const step = BASE_SPEED * STEP;
-    expect(p.r.current!.players[0].x - x0).toBeCloseTo(8 * step, 5);
-    // Las otras 2 salen en los pasos siguientes, una por paso; luego espera.
-    for (let i = 0; i < 3; i++) p.r.tick();
+    expect(p.r.current!.players[0].x - x0).toBeCloseTo((10 - MAX_QUEUE + 1) * step, 5);
+    // Las demás salen en los pasos siguientes, una por paso; luego espera.
+    for (let i = 0; i < MAX_QUEUE; i++) p.r.tick();
     expect(p.r.current!.players[0].x - x0).toBeCloseTo(10 * step, 5);
+  });
+
+  it('acepta varias entradas en un mensaje, en orden, sin repetidas ni demasiadas', () => {
+    const p = playing();
+    const seq = pastCountdown(p);
+    p.r.onMessage(p.ma, { t: 'input', seq: seq + 1, steps: [[4, 0], [4, 0], [1, 1]] });
+    expect(p.ma.queue.map((q) => q.seq)).toEqual([seq + 1, seq + 2, seq + 3]);
+    expect(p.ma.queue[2].input).toEqual({ dir: 1, bomb: true });
+    // Repite las dos últimas y añade una: solo entra la nueva.
+    p.r.onMessage(p.ma, { t: 'input', seq: seq + 2, steps: [[4, 0], [1, 1], [3, 0]] });
+    expect(p.ma.queue.map((q) => q.seq)).toEqual([seq + 1, seq + 2, seq + 3, seq + 4]);
+    // Más de MAX_STEPS_PER_MSG en un mensaje: se ignora entero.
+    p.r.onMessage(p.ma, { t: 'input', seq: seq + 5, steps: Array.from({ length: MAX_STEPS_PER_MSG + 1 }, () => [4, 0] as [Dir, 0 | 1]) });
+    expect(p.ma.queue).toHaveLength(4);
   });
 
   it('contesta al ping en el acto con el mismo número', () => {
@@ -194,7 +214,7 @@ describe('partida', () => {
     expect(back.last('round')).toMatchObject({ you: 1, names: ['Ana', 'Bea'] });
     expect(a.last('humans')!.humans).toEqual([true, true]);
     // Su navegador vuelve a contar las entradas desde 1.
-    r.onMessage(mb, { t: 'input', seq: 1, dir: 0, bomb: false });
+    r.onMessage(mb, inp(1, 0, false));
     expect(mb.queue).toHaveLength(1);
   });
 
