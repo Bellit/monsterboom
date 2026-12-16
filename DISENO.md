@@ -181,7 +181,7 @@ El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en l�
 - **Cupo diario** (`--cupo=90000`): el vestíbulo cuenta lo que se gasta y, al llegar, no deja crear salas ni entrar a nadie nuevo hasta el día siguiente (UTC). Las partidas en marcha siguen, para no cortar a nadie a medias; el margen de 10.000 está para eso.
 - **Por comprobar al desplegar:** que la regla de 20 mensajes = 1 petición también valga en el plan gratuito (la documentación no lo deja claro; si no vale, sale 20 veces peor), y qué límite de cálculo tiene cada paso del bucle (10 ms o 30 s según la página).
 
-**El servidor, en Cloudflare (preparado, sin publicar).** `cloudflare/servidor/` es el mismo vestíbulo y las mismas salas que en Node, dentro de un Durable Object. Lo único nuevo es la puerta:
+**El servidor, en Cloudflare (publicado el 16 de diciembre).** `cloudflare/servidor/` es el mismo vestíbulo y las mismas salas que en Node, dentro de un Durable Object. Lo único nuevo es la puerta:
 - **La misma web.** El juego publicado se conecta a `/ws` de su propia web. Lo atiende una función de Pages (`functions/ws.ts`) que pasa la conexión al objeto. Así la CSP no cambia (`connect-src 'self'`), no hay que configurar ninguna dirección y el resto de la web no gasta peticiones (`_routes.json` solo manda `/ws` a la función).
 - **Solo desde el juego.** La puerta mira el `Origin` y solo deja pasar a boom-monsters.pages.dev, sus versiones de prueba y localhost. Los mensajes de más de 2.048 caracteres ni se leen.
 - **El bucle se para.** El objeto da pasos de 1/60 s con `setInterval` mientras hay alguien conectado o salas abiertas; cuando no queda nadie, se para y deja de contar tiempo.
@@ -189,7 +189,8 @@ El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en l�
 - **Probado en local** con `wrangler dev` y `wrangler pages dev`: la web, la función, el objeto y una partida entera, sin errores. Una conexión desde otra web recibe un 403.
 
 **Lo que falta.**
-- **Publicarlo** (`npm run deploy:servidor` y luego `npm run deploy`), y comprobar allí lo que la documentación no aclara: si 20 mensajes cuentan como 1 petición en el plan gratuito, y el límite de cálculo de cada paso.
+- **Publicado** (`npm run deploy:servidor` y luego `npm run deploy`). Primera partida por internet de verdad: dos pestañas en boom-monsters.pages.dev, la misma sala, ping de 28 ms, sin errores. Falta comprobar en el panel de Cloudflare (Workers y Pages → boom-monsters-servidor → Métricas, y la página de uso de la cuenta) lo que la documentación no aclara: si 20 mensajes cuentan como 1 petición en el plan gratuito, y el tiempo de cálculo de cada paso.
+- **Medirlo con gente de verdad**, cada uno desde su casa y su conexión.
 - **Entrar a mitad.** Con la partida en marcha no se puede entrar (ni mirar): habría que poder esperar en la sala a la siguiente partida, o verla como espectador.
 - **Echar a alguien o pasar el anfitrión.** Si el anfitrión se va, lo es el siguiente que entró, pero no se puede elegir.
 - **Salas públicas.** Ahora solo se entra con código: no hay una lista de salas abiertas.

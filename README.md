@@ -34,7 +34,7 @@ El servidor (`server/`) usa la misma lógica que el juego (`src/core`); el proto
 
 ## Publicar
 
-Está en **https://boom-monsters.pages.dev** (Cloudflare Pages, de momento con `noindex`). Para publicar una versión nueva:
+Está en **https://boom-monsters.pages.dev** (Cloudflare Pages, de momento con `noindex`), con el multijugador en línea desde el 16 de diciembre de 2026. Para publicar una versión nueva:
 
 ```
 npm run deploy
