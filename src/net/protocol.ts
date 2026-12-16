@@ -70,6 +70,18 @@ export type ErrorReason = 'full' | 'notFound' | 'started' | 'badCode' | 'busy' |
 export const INPUT_BATCH = 3;
 /** Más entradas que esto en un mensaje no se aceptan. */
 export const MAX_STEPS_PER_MSG = 10;
+/** Un mensaje del navegador más largo que esto (en caracteres) ni se lee. */
+export const MAX_MSG_LENGTH = 2048;
+
+/** Lee un mensaje del navegador: null si es demasiado largo o no es JSON. */
+export function parseClientMsg(data: unknown): ClientMsg | null {
+  if (typeof data !== 'string' || data.length > MAX_MSG_LENGTH) return null;
+  try {
+    return JSON.parse(data) as ClientMsg;
+  } catch {
+    return null;
+  }
+}
 
 export type ClientMsg =
   /** Crear una sala nueva (el servidor elige el código). */

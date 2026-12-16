@@ -11,7 +11,7 @@ npm run dev
 
 Abre http://localhost:5173. `npm test` pasa los tests de la lógica y `npm run build` comprueba los tipos (también los del servidor) y genera la versión publicable en `dist/`.
 
-## En línea (prototipo, solo en local)
+## En línea
 
 Varias personas juegan la misma batalla, cada una desde su navegador. Hacen falta dos terminales:
 
@@ -20,7 +20,7 @@ npm run server
 npm run dev
 ```
 
-Luego abre http://localhost:5173/?online (o el botón «Jugar en línea» del menú, que solo sale en desarrollo), escribe tu apodo y pulsa **Crear sala**. Sale un código de 4 letras (por ejemplo `KBZT`) y un botón para copiar el enlace de invitación (`/?sala=KBZT`). Los demás entran con el enlace o escribiendo el código.
+Luego abre http://localhost:5173/?online (o el botón «Jugar en línea» del menú), escribe tu apodo y pulsa **Crear sala**. Sale un código de 4 letras (por ejemplo `KBZT`) y un botón para copiar el enlace de invitación (`/?sala=KBZT`). Los demás entran con el enlace o escribiendo el código.
 
 En la **sala de espera** cada uno elige su monstruo (dos personas no pueden llevar el mismo) y el anfitrión, el primero que entró, elige cuántos monstruos hay en total, a cuántas rondas, el tiempo y el mapa. Los huecos los lleva la IA. La partida empieza cuando todos han pulsado **¡Listo!** y, al acabar, todos vuelven a la sala. Si alguien se corta a mitad, la IA lleva su monstruo; al recargar la página (o volver con el mismo enlace en esa pestaña) recupera su sitio. Con la partida en marcha no puede entrar nadie nuevo.
 
@@ -40,7 +40,15 @@ Está en **https://boom-monsters.pages.dev** (Cloudflare Pages, de momento con `
 npm run deploy
 ```
 
-Compila, pasa por `dist/` y lo sube con `wrangler` (hace falta tener sesión iniciada: `npx wrangler login`). Las cabeceras de seguridad y caché están en `public/_headers`. Los iconos y la imagen para compartir se regeneran con `npm run icons`.
+Compila, pasa por `dist/` y lo sube con `wrangler` (hace falta tener sesión iniciada: `npx wrangler login`).
+
+**El servidor del multijugador** va aparte, en un Worker de Cloudflare con un Durable Object que lleva todas las salas (`cloudflare/servidor/`). Se publica **antes** que el juego, y solo hace falta cuando cambia algo del servidor (`server/lobby.ts`, `server/room.ts`, `src/core` o el protocolo):
+
+```
+npm run deploy:servidor
+```
+
+El juego publicado se conecta a `wss://boom-monsters.pages.dev/ws`: esa dirección la atiende `functions/ws.ts` (la única función de Pages, ver `public/_routes.json`) y pasa la conexión al Durable Object. Solo se aceptan conexiones desde boom-monsters.pages.dev (y sus versiones de prueba) o desde localhost. Para probar ese servidor en casa: `npm run server:cloudflare` (en vez de `npm run server`) y `npm run dev`; y para probar la web tal cual se publica, `npm run build` y `npx wrangler pages dev` con el servidor anterior en marcha. Topes y cupo: capítulo 3 de [DISENO.md](DISENO.md#diario-del-multijugador). Las cabeceras de seguridad y caché están en `public/_headers`. Los iconos y la imagen para compartir se regeneran con `npm run icons`.
 
 ## Estructura
 

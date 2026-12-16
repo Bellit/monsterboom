@@ -5,24 +5,28 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && tsc --noEmit -p server && vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p server && tsc --noEmit -p cloudflare/servidor && vite build",
     "server": "tsx server/index.ts",
     "preview": "vite preview",
     "test": "vitest run",
-    "deploy": "npm run build && npx wrangler pages deploy dist --project-name boom-monsters --branch main",
-    "icons": "node scripts/make-icons.mjs"
+    "deploy": "npm run build && wrangler pages deploy dist --project-name boom-monsters --branch main",
+    "icons": "node scripts/make-icons.mjs",
+    "deploy:servidor": "wrangler deploy -c cloudflare/servidor/wrangler.jsonc",
+    "server:cloudflare": "wrangler dev -c cloudflare/servidor/wrangler.jsonc --port 8787"
   },
   "dependencies": {
     "phaser": "^3.90.0",
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261214.1",
     "@types/node": "^26.6.11",
     "@types/ws": "^8.18.2",
     "sharp": "^0.35.5",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
   }
 }

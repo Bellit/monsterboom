@@ -1,0 +1,16 @@
+// El servidor del multijugador (Worker + Durable Object). Se publica con «npm run deploy:servidor»
+// antes que el juego: functions/ws.ts (en Pages) usa la clase LobbyDO de este Worker.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "boom-monsters-servidor",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-01",
+  // Nadie entra por la dirección .workers.dev: solo a través de boom-monsters.pages.dev/ws.
+  "workers_dev": false,
+  "durable_objects": {
+    "bindings": [{ "name": "LOBBY", "class_name": "LobbyDO" }]
+  },
+  // En el plan gratuito, los Durable Objects tienen que guardar en SQLite.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LobbyDO"] }],
+  "observability": { "enabled": true }
+}

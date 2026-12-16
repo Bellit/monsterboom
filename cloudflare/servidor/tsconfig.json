@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["./**/*.ts", "../../functions/**/*.ts", "../../server/lobby.ts", "../../server/room.ts", "../../src/core/**/*.ts", "../../src/net/protocol.ts"],
+  "exclude": ["../../**/*.test.ts"]
+}

@@ -8,9 +8,13 @@ import {
 /** Cada cuánto se mide el ping (ms). */
 const PING_EVERY = 1000;
 
-/** Dirección del servidor: ?online=ws://… o, por defecto, el mismo ordenador en el puerto 8787. */
+/**
+ * Dirección del servidor: ?online=ws://… o, por defecto, en desarrollo el mismo ordenador en el
+ * puerto 8787 (npm run server), y en la web publicada /ws de la misma web (Cloudflare, ver cloudflare/).
+ */
 export function serverUrl(param: string | null): string {
   if (param && /^wss?:\/\//.test(param)) return param;
+  if (!import.meta.env.DEV) return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
   return `ws://${location.hostname || 'localhost'}:${DEFAULT_PORT}`;
 }
 

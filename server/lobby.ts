@@ -55,6 +55,18 @@ export class Lobby {
     return n;
   }
 
+  /** El cupo gastado, para guardarlo (si el servidor se reinicia, no vuelve a empezar de cero). */
+  get quota(): { day: number; used: number } {
+    this.count(0);
+    return { day: this.day, used: this.used };
+  }
+
+  /** Recupera el cupo guardado (si es de otro día, no cuenta). */
+  restoreQuota(saved: { day: number; used: number }): void {
+    this.count(0);
+    if (saved.day === this.day && saved.used > this.used) this.used = saved.used;
+  }
+
   /** Peticiones gastadas hoy. */
   get usedToday(): number {
     this.count(0);

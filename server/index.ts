@@ -11,7 +11,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { STEP } from '../src/core/game';
 import { MAPS, type MapId } from '../src/core/maps';
 import type { Difficulty } from '../src/core/types';
-import { DEFAULT_PORT, type ClientMsg, type ServerMsg } from '../src/net/protocol';
+import { DEFAULT_PORT, parseClientMsg, type ServerMsg } from '../src/net/protocol';
 import { Lobby, MAX_PEOPLE, MAX_ROOMS } from './lobby';
 import { MAX_PLAYERS, ROUND_TIMES } from './room';
 
@@ -44,13 +44,8 @@ wss.on('connection', (ws: WebSocket) => {
     },
   });
   ws.on('message', (data) => {
-    let msg: ClientMsg;
-    try {
-      msg = JSON.parse(String(data));
-    } catch {
-      return;
-    }
-    session.onMessage(msg);
+    const msg = parseClientMsg(String(data));
+    if (msg) session.onMessage(msg);
   });
   ws.on('close', () => session.close());
 });

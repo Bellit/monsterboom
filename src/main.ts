@@ -797,9 +797,9 @@ $('menu-form').addEventListener('submit', (e) => {
   });
 });
 $('demo').addEventListener('click', startDemo);
-// El botón de en línea solo sale en desarrollo: la web publicada no tiene servidor.
+// En desarrollo va al servidor de casa (npm run server); en la web publicada, al de Cloudflare.
 const onlineBtn = $('online');
-show(onlineBtn, import.meta.env.DEV);
+show(onlineBtn, true);
 onlineBtn.addEventListener('click', () => openOnline());
 $('resume').addEventListener('click', () => setPaused(false));
 $('quit').addEventListener('click', toMenu);

@@ -325,5 +325,5 @@ export class Room {
 }
 
 function randomToken(): string {
-  return globalThis.crypto.randomUUID();
+  return crypto.randomUUID();
 }

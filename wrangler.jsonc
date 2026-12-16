@@ -1,0 +1,12 @@
+// La web del juego en Cloudflare Pages (npm run deploy). La única función es /ws (functions/ws.ts),
+// que pasa las conexiones al Durable Object del Worker boom-monsters-servidor
+// (cloudflare/servidor; se publica antes con «npm run deploy:servidor»).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "boom-monsters",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "LOBBY", "class_name": "LobbyDO", "script_name": "boom-monsters-servidor" }]
+  }
+}
