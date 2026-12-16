@@ -25,18 +25,97 @@ export interface RoundInfo {
 
 // ---------- Mensajes ----------
 
+/** Lo que elige el anfitrión de la sala. */
+export interface RoomSettings {
+  /** Monstruos en total: los que no son de nadie los lleva la IA. */
+  players: number;
+  map: MapId;
+  roundTime: number;
+  /** Rondas que hay que ganar para llevarse la partida. */
+  roundsToWin: number;
+}
+
+/** Una persona en la sala de espera. */
+export interface MemberInfo {
+  /** Número fijo dentro de la sala (no es el de la partida). */
+  id: number;
+  name: string;
+  /** Monstruo elegido (índice de MONSTERS). */
+  monster: number;
+  ready: boolean;
+  /** Si se ha cortado su conexión (a mitad de partida la IA lleva su monstruo). */
+  connected: boolean;
+}
+
+export type LobbyMsg = {
+  t: 'lobby';
+  code: string;
+  /** id del anfitrión (el que elige mapa y tiempo). */
+  host: number;
+  /** 'waiting': sala de espera; 'playing': partida en marcha. */
+  phase: 'waiting' | 'playing';
+  members: MemberInfo[];
+  settings: RoomSettings;
+  /** Quién ganó la última partida (al volver a la sala de espera). */
+  lastWinner: string | null;
+};
+
+export type ErrorReason = 'full' | 'notFound' | 'started' | 'badCode';
+
 export type ClientMsg =
+  /** Crear una sala nueva (el servidor elige el código). */
+  | { t: 'create'; name: string; monster: number }
+  /** Entrar en una sala. Con `token`, recuperar tu sitio (si te habías caído). Con `create`, crearla si no existe. */
+  | { t: 'join'; code: string; name: string; monster: number; token?: string; create?: boolean }
+  /** Cambios tuyos en la sala de espera. */
+  | { t: 'member'; name?: string; monster?: number; ready?: boolean }
+  /** Cambios del anfitrión. */
+  | { t: 'settings'; settings: Partial<RoomSettings> }
   /** La entrada de un paso. `seq` la numera para que el servidor diga hasta cuál ha aplicado. */
   | { t: 'input'; seq: number; dir: Dir; bomb: boolean }
   /** Para medir el ping: el servidor devuelve el mismo número en un «pong». */
   | { t: 'ping'; n: number };
 
+export type RoundMsg = {
+  t: 'round';
+  round: RoundInfo;
+  /** Tu monstruo en esta partida. */
+  you: number;
+  wins: number[];
+  roundNo: number;
+  roundsToWin: number;
+  humans: boolean[];
+  /** Nombre y monstruo (índice de MONSTERS) de cada jugador de la partida. */
+  names: string[];
+  skins: number[];
+};
+
 export type ServerMsg =
-  | { t: 'round'; round: RoundInfo; you: number; wins: number[]; roundNo: number; humans: boolean[] }
+  /** Ya estás dentro. Guarda el `token` para volver si se corta. */
+  | { t: 'welcome'; code: string; you: number; token: string }
+  | LobbyMsg
+  | { t: 'error'; reason: ErrorReason }
+  | RoundMsg
   | { t: 'humans'; humans: boolean[] }
   | { t: 'pong'; n: number }
-  | Snapshot
-  | { t: 'full' };
+  | Snapshot;
+
+/** Letras de los códigos de sala: sin las que se confunden (I, L, O, 0, 1). */
+export const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+export const CODE_LENGTH = 4;
+/** Normaliza un código escrito a mano; null si no vale. */
+export function cleanCode(s: unknown): string | null {
+  if (typeof s !== 'string') return null;
+  const c = s.trim().toUpperCase();
+  return /^[A-Z0-9]{3,8}$/.test(c) ? c : null;
+}
+
+/** Apodo limpio: sin caracteres raros, de 1 a 12 letras. */
+export const NAME_MAX = 12;
+export function cleanName(s: unknown, fallback: string): string {
+  const n = typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, NAME_MAX) : '';
+  return n || fallback;
+}
 
 // ---------- Instantáneas ----------
 

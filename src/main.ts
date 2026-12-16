@@ -12,7 +12,8 @@ import { MAPS, type MapId } from './core/maps';
 import { sfx } from './audio/sfx';
 import { music } from './audio/music';
 import { audio, type Bus } from './audio/engine';
-import { OnlineClient, serverUrl, type RoundMsg } from './net/client';
+import { OnlineClient, serverUrl } from './net/client';
+import { cleanCode, type ClientMsg, type ErrorReason, type LobbyMsg, type RoomSettings } from './net/protocol';
 import { lagFromParams } from './net/lag';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -42,12 +43,7 @@ MONSTERS.forEach((m, i) => {
   input.value = String(i);
   input.checked = i === skin;
   input.setAttribute('aria-label', m.name);
-  const canvas = document.createElement('canvas');
-  canvas.width = 96;
-  canvas.height = 96;
-  canvas.setAttribute('aria-hidden', 'true');
-  const ctx = canvas.getContext('2d');
-  if (ctx) paintMonster(canvasPainter(ctx), m, 48, 54, 26, { lookX: 0, lookY: 0.4, alpha: 1, alive: true, step: 0, pupil: 0x111122 });
+  const canvas = monsterCanvas(i);
   input.addEventListener('change', () => {
     skin = i;
     localStorage.setItem(SKIN_KEY, String(i));
@@ -57,6 +53,18 @@ MONSTERS.forEach((m, i) => {
   label.append(input, canvas);
   skinOptions.append(label);
 });
+/** Miniatura de un monstruo, dibujada con el mismo código que el juego. */
+function monsterCanvas(i: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = 96;
+  canvas.height = 96;
+  canvas.setAttribute('aria-hidden', 'true');
+  const ctx = canvas.getContext('2d');
+  const m = MONSTERS[i] ?? MONSTERS[0];
+  if (ctx) paintMonster(canvasPainter(ctx), m, 48, 54, 26, { lookX: 0, lookY: 0.4, alpha: 1, alive: true, step: 0, pupil: 0x111122 });
+  return canvas;
+}
+
 function showSkin(): void {
   const m = MONSTERS[skin];
   skinName.textContent = m.name;
@@ -145,49 +153,299 @@ function startMatch(settings: MatchSettings): void {
 }
 
 // ---------- En línea (prototipo, solo en local) ----------
-// Con ?online en la dirección (o el botón del menú en desarrollo) se conecta al servidor
-// de «npm run server». Cada pestaña es un jugador; los huecos los lleva la IA.
+// Con ?online (o el botón del menú en desarrollo) sale la pantalla para crear una sala o unirse
+// con su código. ?sala=KBZT entra en esa sala (es el enlace para invitar; si recargas, vuelves).
 // ?online=ws://otra-maquina:8787 para usar otro servidor.
-// &teclas=wasd o &teclas=flechas: la pestaña solo hace caso a esas teclas (modo grabación, grabar.html).
-// &auto: juega una IA en vez del teclado (grabar sin nadie delante). &limpio: sin el cartel de «Conectando…».
-// &retraso=150&jitter=20&perdida=2: red lenta simulada (ida y vuelta en ms, variación en ms, % de pérdidas).
+// Modo grabación (grabar.html): &teclas=wasd o &teclas=flechas (cada pestaña con su mitad del teclado)
+// y &auto (juega una IA). Entran solos en la sala &sala=GRABA, dicen «listo» en cuanto hay &personas=2
+// (1 con solo &auto) y el anfitrión pone &jugadores=4&mapa=ice&tiempo=60&rondas=2 si se dan.
+// &limpio: sin carteles. &retraso=150&jitter=20&perdida=2: red lenta simulada.
 // &prediccion=no: sin predicción del cliente (tu monstruo espera a la foto del servidor), para comparar.
 
-let online: OnlineClient | null = null;
-let onlineYou = 0;
+const NAME_KEY = 'boom-monsters:apodo';
+// En grabar.html los dos marcos comparten sessionStorage: cada mitad del teclado guarda su propio token.
+const tokenKey = (code: string) => `boom-monsters:sala:${code}${params.has('teclas') ? ':' + params.get('teclas') : ''}`;
+const onlineScreen = $('online-screen');
+const roomScreen = $('room-screen');
+const onlineName = $<HTMLInputElement>('online-name');
+const onlineCode = $<HTMLInputElement>('online-code');
+const onlineError = $('online-error');
+const roomMembers = $('room-members');
+const roomPlayers = $<HTMLSelectElement>('room-players');
+const roomRounds = $<HTMLSelectElement>('room-rounds');
+const roomTime = $<HTMLSelectElement>('room-time');
+const roomMap = $<HTMLSelectElement>('room-map');
+const roomReady = $<HTMLButtonElement>('room-ready');
+const roomCopy = $<HTMLButtonElement>('room-copy');
+for (const m of MAPS) roomMap.add(new Option(m.name, m.id));
 
-function startOnline(): void {
+const ERRORS: Record<ErrorReason, string> = {
+  full: 'Esa sala está llena (8 personas).',
+  notFound: 'No hay ninguna sala con ese código.',
+  started: 'Esa sala está en plena partida. Prueba cuando acabe.',
+  badCode: 'Ese código no vale: son 4 letras.',
+};
+
+let online: OnlineClient | null = null;
+/** Tu monstruo en la partida en marcha, y los apodos y monstruos de todos (para los resultados). */
+let onlineYou = 0;
+let onlineNames: string[] = [];
+let onlineSkins: number[] = [];
+let onlineRoundsToWin = 2;
+/** Tu número en la sala y lo último que se sabe de ella. */
+let myId = -1;
+let lobby: LobbyMsg | null = null;
+
+const isRecording = () => params.has('teclas') || params.has('auto');
+
+/** La dirección de la página dice en qué sala estás (para volver al recargar). */
+function setUrlRoom(code: string | null): void {
+  const url = new URL(location.href);
+  if (code) url.searchParams.set('sala', code);
+  else url.searchParams.delete('sala');
+  history.replaceState(null, '', url);
+}
+
+/** Pantalla de entrar: apodo, crear sala o unirse con un código. */
+function openOnline(code = '', error = ''): void {
   online?.close();
+  online = null;
   stopIdle();
-  const client = (online = new OnlineClient(serverUrl(params.get('online')), lagFromParams(params)));
+  if (phaser.scene.isActive('battle') || phaser.scene.isPaused('battle')) phaser.scene.stop('battle');
   show(menu, false);
-  resultActions.replaceChildren();
-  resultTitle.style.color = '';
-  resultTitle.textContent = 'Conectando…';
-  resultText.textContent = client.url;
-  show(resultScreen, !params.has('limpio'));
-  client.onRound = (m: RoundMsg) => {
+  show(resultScreen, false);
+  show(roomScreen, false);
+  onlineName.value = localStorage.getItem(NAME_KEY) ?? '';
+  onlineCode.value = code;
+  onlineError.textContent = error;
+  show(onlineScreen, true);
+  (onlineName.value ? $(code ? 'online-join' : 'online-create') : onlineName).focus();
+}
+
+function typedName(): string {
+  const n = onlineName.value.trim();
+  if (n) localStorage.setItem(NAME_KEY, n);
+  return n;
+}
+
+/** Conecta con el servidor y pide sala con `first` (crear o unirse). */
+function connect(first: ClientMsg): void {
+  online?.close();
+  const client = (online = new OnlineClient(serverUrl(params.get('online')), lagFromParams(params)));
+  stopIdle();
+  show(menu, false);
+  show(resultScreen, false);
+  onlineError.textContent = 'Conectando…';
+  if (onlineScreen.hidden && roomScreen.hidden && !(isRecording() && params.has('limpio'))) {
+    onlineCode.value = first.t === 'join' ? first.code : '';
+    show(onlineScreen, true);
+  }
+  let settingsSent = false;
+  let readyAsked = false;
+  client.onOpen = () => {
+    // Si ya estuviste en esta sala (en esta pestaña), el token te devuelve a tu sitio.
+    const token = first.t === 'join' ? sessionStorage.getItem(tokenKey(first.code)) : null;
+    client.sendMsg(token && first.t === 'join' ? { ...first, token } : first);
+  };
+  client.onWelcome = (m) => {
+    myId = m.you;
+    sessionStorage.setItem(tokenKey(m.code), m.token);
+    setUrlRoom(m.code);
+  };
+  client.onLobby = (m) => {
+    lobby = m;
+    if (m.phase === 'waiting') showRoom(m);
+    if (!isRecording()) return;
+    // Grabación: el anfitrión pone lo que diga la dirección y todos dicen «listo» al estar completos.
+    const me = m.members.find((x) => x.id === myId);
+    if (!me || m.phase !== 'waiting') return;
+    if (m.host === myId && !settingsSent) {
+      settingsSent = true;
+      const s: Partial<RoomSettings> = {};
+      if (params.has('jugadores')) s.players = Number(params.get('jugadores'));
+      if (params.has('mapa')) s.map = params.get('mapa') as MapId;
+      if (params.has('tiempo')) s.roundTime = Number(params.get('tiempo'));
+      if (params.has('rondas')) s.roundsToWin = Number(params.get('rondas'));
+      if (Object.keys(s).length) client.sendMsg({ t: 'settings', settings: s });
+    }
+    if (me.ready) readyAsked = false;
+    const need = Number(params.get('personas')) || (params.has('teclas') ? 2 : 1);
+    if (!me.ready && !readyAsked && m.members.length >= need) {
+      readyAsked = true;
+      client.sendMsg({ t: 'member', ready: true });
+    }
+  };
+  client.onError = (reason) => {
+    if (online !== client) return;
+    const code = first.t === 'join' ? first.code : '';
+    if (code) sessionStorage.removeItem(tokenKey(code));
+    setUrlRoom(null);
+    openOnline(reason === 'notFound' || reason === 'badCode' ? code : '', ERRORS[reason]);
+  };
+  client.onRound = (m) => {
     onlineYou = m.you;
+    onlineNames = m.names;
+    onlineSkins = m.skins;
+    onlineRoundsToWin = m.roundsToWin;
+    show(onlineScreen, false);
+    show(roomScreen, false);
     const settings: MatchSettings = {
-      players: m.round.players, difficulty: params.has('auto') ? 'hard' : 'normal', roundsToWin: Infinity,
-      roundTime: m.round.roundTime, map: m.round.map, skin: 0,
+      players: m.round.players, difficulty: params.has('auto') ? 'hard' : 'normal', roundsToWin: m.roundsToWin,
+      roundTime: m.round.roundTime, map: m.round.map, skin: m.skins[m.you] ?? 0,
     };
     current = settings;
     enterGame({ settings, wins: m.wins, round: m.roundNo, hooks, online: {
       client, round: m.round, you: m.you, auto: params.has('auto'), predict: params.get('prediccion') !== 'no',
+      names: m.names, skins: m.skins,
     } });
   };
-  client.onClose = (full) => {
+  client.onClose = () => {
     if (online !== client) return;
     online = null;
     if (phaser.scene.isActive('battle')) phaser.scene.stop('battle');
-    endScreen(full ? 'Sala llena' : 'Sin conexión con el servidor',
-      full ? 'Ya hay una persona en cada monstruo.' : 'Arráncalo con «npm run server» y vuelve a intentarlo.', [
-        button('Reintentar', startOnline, true),
-        button('Menú', toMenu),
-      ], 'gameOver');
+    show(onlineScreen, false);
+    show(roomScreen, false);
+    const code = lobby?.code ?? (first.t === 'join' ? first.code : null);
+    endScreen('Sin conexión con el servidor', 'Arráncalo con «npm run server» y vuelve a intentarlo.', [
+      button('Reintentar', () => (code
+        ? connect({ t: 'join', code, name: localStorage.getItem(NAME_KEY) ?? '', monster: skin })
+        : openOnline()), true),
+      button('Menú', toMenu),
+    ], 'gameOver');
   };
 }
+
+/** Sala de espera: al entrar y al volver de una partida. */
+function showRoom(m: LobbyMsg): void {
+  if (phaser.scene.isActive('battle') || phaser.scene.isPaused('battle')) phaser.scene.stop('battle');
+  if (roomScreen.hidden) {
+    controls.enabled = false;
+    controls.reset();
+    show(touch, false);
+    show(resultScreen, false);
+    show(pauseScreen, false);
+    document.body.classList.remove('in-game', 'paused');
+    music.play('menu');
+  }
+  show(onlineScreen, false);
+  show(roomScreen, !(isRecording() && params.has('limpio')));
+  renderRoom(m);
+}
+
+// Selector de monstruo de la sala (los que ya ha cogido otra persona salen apagados).
+const roomSkinInputs = MONSTERS.map((m, i) => {
+  const label = document.createElement('label');
+  label.className = 'skin';
+  const input = document.createElement('input');
+  input.type = 'radio';
+  input.name = 'room-skin';
+  input.value = String(i);
+  input.setAttribute('aria-label', m.name);
+  input.addEventListener('change', () => {
+    online?.sendMsg({ t: 'member', monster: i });
+    sfx.select();
+  });
+  label.append(input, monsterCanvas(i));
+  $('room-skins').append(label);
+  return input;
+});
+
+function renderRoom(m: LobbyMsg): void {
+  const me = m.members.find((x) => x.id === myId);
+  const host = m.members.find((x) => x.id === m.host);
+  const isHost = m.host === myId;
+  $('room-code').textContent = m.code;
+
+  const banner = $('room-winner');
+  show(banner, !!m.lastWinner);
+  banner.textContent = m.lastWinner === me?.name ? '🏆 ¡Has ganado la última partida!' : `🏆 ${m.lastWinner} ha ganado la última partida`;
+
+  roomMembers.replaceChildren(...m.members.map((x) => {
+    const li = document.createElement('li');
+    const who = document.createElement('span');
+    who.className = 'who';
+    who.textContent = x.name;
+    const tags = [x.id === myId ? 'tú' : '', x.id === m.host ? 'anfitrión' : ''].filter(Boolean);
+    if (tags.length) {
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = `(${tags.join(', ')})`;
+      who.append(tag);
+    }
+    const state = document.createElement('span');
+    state.className = `state${!x.connected ? ' gone' : x.ready ? ' ready' : ''}`;
+    state.textContent = !x.connected ? 'Sin conexión' : x.ready ? 'Listo ✓' : 'Eligiendo…';
+    const canvas = monsterCanvas(x.monster);
+    canvas.setAttribute('aria-hidden', 'true');
+    li.append(canvas, who, state);
+    return li;
+  }));
+
+  roomSkinInputs.forEach((input, i) => {
+    input.checked = me?.monster === i;
+    input.disabled = m.members.some((x) => x.id !== myId && x.monster === i);
+  });
+
+  roomPlayers.value = String(m.settings.players);
+  roomRounds.value = String(m.settings.roundsToWin);
+  roomTime.value = String(m.settings.roundTime);
+  roomMap.value = m.settings.map;
+  for (const sel of [roomPlayers, roomRounds, roomTime, roomMap]) sel.disabled = !isHost;
+
+  const alone = m.members.length === 1 ? ' Si juegas solo, el resto son de la IA.' : '';
+  $('room-note').textContent = (isHost
+    ? 'Tú eliges mapa y tiempo.'
+    : `${host?.name ?? 'El anfitrión'} elige mapa y tiempo.`) + ' Se empieza cuando todos estáis listos.' + alone;
+  roomReady.setAttribute('aria-pressed', String(!!me?.ready));
+  roomReady.textContent = me?.ready ? 'Listo ✓ · esperando a los demás' : '¡Listo!';
+}
+
+const sendSettings = () => online?.sendMsg({ t: 'settings', settings: {
+  players: Number(roomPlayers.value), roundsToWin: Number(roomRounds.value),
+  roundTime: Number(roomTime.value), map: roomMap.value as MapId,
+} });
+for (const sel of [roomPlayers, roomRounds, roomTime, roomMap]) sel.addEventListener('change', sendSettings);
+roomReady.addEventListener('click', () => {
+  const me = lobby?.members.find((x) => x.id === myId);
+  online?.sendMsg({ t: 'member', ready: !me?.ready });
+  sfx.select();
+});
+roomCopy.addEventListener('click', async () => {
+  if (!lobby) return;
+  const url = new URL(location.pathname, location.origin);
+  url.searchParams.set('sala', lobby.code);
+  const server = params.get('online');
+  if (server && /^wss?:\/\//.test(server)) url.searchParams.set('online', server);
+  try {
+    await navigator.clipboard.writeText(url.href);
+    roomCopy.textContent = '¡Enlace copiado!';
+  } catch {
+    roomCopy.textContent = url.href;
+  }
+  setTimeout(() => (roomCopy.textContent = 'Copiar enlace para invitar'), 2500);
+});
+$('room-leave').addEventListener('click', () => toMenu());
+
+$('online-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  connect({ t: 'create', name: typedName(), monster: skin });
+});
+function joinTyped(): void {
+  const code = cleanCode(onlineCode.value);
+  if (!code) {
+    onlineError.textContent = ERRORS.badCode;
+    onlineCode.focus();
+    return;
+  }
+  connect({ t: 'join', code, name: typedName(), monster: skin });
+}
+$('online-join').addEventListener('click', joinTyped);
+onlineCode.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  joinTyped();
+});
+$('online-back').addEventListener('click', () => toMenu());
 
 // ---------- Demostración ----------
 // Ocho monstruos manejados por la IA, una ronda en cada mapa. Arranca con el botón del menú,
@@ -410,12 +668,16 @@ storyNew.addEventListener('click', () => {
 
 function onRoundOver(winner: number, wins: number[], settings: MatchSettings, next: () => void): void {
   if (online) {
-    // La siguiente ronda la empieza el servidor; aquí solo se enseña el resultado.
-    const oname = (id: number) => (id === onlineYou ? 'Tú' : MONSTERS[id].name);
+    // La siguiente ronda (o la vuelta a la sala) la decide el servidor; aquí solo se enseña el resultado.
+    const oname = (id: number) => (id === onlineYou ? 'Tú' : onlineNames[id] ?? MONSTERS[id].name);
+    const champion = wins.findIndex((w) => w >= onlineRoundsToWin);
     resultActions.replaceChildren();
-    resultTitle.style.color = winner >= 0 ? cssColor(MONSTERS[winner].color) : '';
-    resultTitle.textContent = winner < 0 ? 'Empate' : winner === onlineYou ? '¡Ronda para ti!' : `Ronda para ${oname(winner)}`;
-    resultText.textContent = scoreLine(wins, oname);
+    resultTitle.style.color = winner >= 0 ? cssColor(MONSTERS[onlineSkins[winner] ?? winner].color) : '';
+    resultTitle.textContent = champion >= 0
+      ? (champion === onlineYou ? '¡Has ganado la partida!' : `${oname(champion)} gana la partida`)
+      : winner < 0 ? 'Empate' : winner === onlineYou ? '¡Ronda para ti!' : `Ronda para ${oname(winner)}`;
+    resultText.textContent = scoreLine(wins, oname) + (champion >= 0 ? ' · Volvéis a la sala…' : '');
+    if (champion >= 0) music.jingle(champion === onlineYou ? 'worldClear' : 'gameOver', 'menu');
     show(resultScreen, true);
     return;
   }
@@ -473,8 +735,16 @@ function button(label: string, onClick: () => void, primary = false): HTMLButton
 
 function toMenu(): void {
   clearTimeout(storyTimer);
-  online?.close();
-  online = null;
+  if (online) {
+    // Salir a propósito: el enlace y el token de la sala ya no hacen falta.
+    if (lobby) sessionStorage.removeItem(tokenKey(lobby.code));
+    setUrlRoom(null);
+    online.close();
+    online = null;
+  }
+  lobby = null;
+  show(onlineScreen, false);
+  show(roomScreen, false);
   run = null;
   current = current?.demo ? null : current;
   show(demoBadge, false);
@@ -528,7 +798,7 @@ $('demo').addEventListener('click', startDemo);
 // El botón de en línea solo sale en desarrollo: la web publicada no tiene servidor.
 const onlineBtn = $('online');
 show(onlineBtn, import.meta.env.DEV);
-onlineBtn.addEventListener('click', startOnline);
+onlineBtn.addEventListener('click', () => openOnline());
 $('resume').addEventListener('click', () => setPaused(false));
 $('quit').addEventListener('click', toMenu);
 $('touch-pause').addEventListener('click', () => setPaused(true));
@@ -601,6 +871,13 @@ if (keySet === 'wasd' || keySet === 'flechas') {
   };
 }
 
-if (params.has('online')) startOnline();
-else if (params.has('demo')) startDemo();
+const roomParam = cleanCode(params.get('sala'));
+if (params.has('online') || roomParam) {
+  const keyName = keySet === 'wasd' ? 'WASD' : keySet === 'flechas' ? 'Flechas' : 'Auto';
+  const saved = localStorage.getItem(NAME_KEY);
+  if (isRecording()) connect({ t: 'join', code: roomParam ?? 'GRABA', create: true, name: keyName, monster: skin });
+  // Con apodo guardado, o si esta pestaña ya estaba en la sala (recargar), se entra directamente.
+  else if (roomParam && (saved || sessionStorage.getItem(tokenKey(roomParam)))) connect({ t: 'join', code: roomParam, name: saved ?? '', monster: skin });
+  else openOnline(roomParam ?? '');
+} else if (params.has('demo')) startDemo();
 else armIdle();

@@ -44,6 +44,9 @@ export interface OnlineMatch {
   auto?: boolean;
   /** Predicción del cliente: tu monstruo se mueve ya, sin esperar al servidor (&prediccion=no la quita). */
   predict?: boolean;
+  /** Apodo y monstruo (índice de MONSTERS) de cada jugador, como los manda el servidor. */
+  names: string[];
+  skins: number[];
 }
 
 /** Partida del modo historia en curso. */
@@ -148,6 +151,8 @@ export class BattleScene extends Phaser.Scene {
   private gHud!: Phaser.GameObjects.Graphics;
   private timerText!: Phaser.GameObjects.Text;
   private winTexts: Phaser.GameObjects.Text[] = [];
+  /** En línea: el apodo encima de cada monstruo (menos el tuyo, que ya lleva su flecha). */
+  private nameTags: (Phaser.GameObjects.Text | null)[] = [];
   private roundText!: Phaser.GameObjects.Text;
   private statsText!: Phaser.GameObjects.Text;
   private particles: Particle[] = [];
@@ -224,6 +229,8 @@ export class BattleScene extends Phaser.Scene {
       : new Game({ players: settings.players, seed, roundTime: settings.roundTime, map: settings.map });
     this.skins = story
       ? [MONSTERS[story.skin]]
+      : online
+      ? online.skins.map((i) => MONSTERS[i] ?? MONSTERS[0])
       : skinsFor(settings.skin, this.match.players.length).map((i) => MONSTERS[i]);
     this.autoBot = online?.auto ? new BotBrain(online.you, settings.difficulty) : null;
     this.predictor = online ? new Predictor(online.round, online.you) : null;
@@ -251,6 +258,10 @@ export class BattleScene extends Phaser.Scene {
     this.match.players.forEach(() => {
       this.winTexts.push(this.ui(this.add.text(0, 0, '', { ...font, color: '#ffffff' })).setOrigin(0, 0.5));
     });
+    this.nameTags = this.match.players.map((_, i) => (!online || i === online.you ? null
+      : this.world(this.add.text(0, 0, online.names[i] ?? '', {
+        ...font, fontSize: '15px', color: '#ffffff', stroke: '#000000', strokeThickness: 4,
+      })).setOrigin(0.5, 1).setDepth(5)));
 
     // Cámara del mapa y cámara del marcador.
     this.cameras.main.setBackgroundColor(this.theme.bg);
@@ -324,6 +335,7 @@ export class BattleScene extends Phaser.Scene {
 
     this.updateCamera(dt);
     this.drawDynamic();
+    this.placeNameTags();
     this.drawFx();
     this.drawFog();
     this.drawHud();
@@ -997,6 +1009,16 @@ export class BattleScene extends Phaser.Scene {
   private pingLabel(online: OnlineMatch): string {
     const { ping } = online.client;
     return ping === null ? '' : ` · PING ${ping} MS`;
+  }
+
+  /** Apodos encima de los monstruos (en línea). Se van con la animación de muerte. */
+  private placeNameTags(): void {
+    this.nameTags.forEach((tag, i) => {
+      const p = this.match.players[i];
+      if (!tag || !p) return;
+      tag.setVisible(p.alive || p.deadFor < 0.9);
+      tag.setPosition(p.x * T + T / 2, p.y * T + HUD - 2);
+    });
   }
 
   /** Ficha de color de un jugador en el marcador. */

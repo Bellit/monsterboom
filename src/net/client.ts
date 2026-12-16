@@ -1,9 +1,9 @@
 // Conexión del navegador con el servidor en línea.
 import type { PlayerInput } from '../core/types';
 import { LagLine, type LagOptions } from './lag';
-import { DEFAULT_PORT, SnapshotBuffer, type ClientMsg, type ServerMsg } from './protocol';
-
-export type RoundMsg = Extract<ServerMsg, { t: 'round' }>;
+import {
+  DEFAULT_PORT, SnapshotBuffer, type ClientMsg, type ErrorReason, type LobbyMsg, type RoundMsg, type ServerMsg,
+} from './protocol';
 
 /** Cada cuánto se mide el ping (ms). */
 const PING_EVERY = 1000;
@@ -16,16 +16,21 @@ export function serverUrl(param: string | null): string {
 
 export class OnlineClient {
   readonly buffer = new SnapshotBuffer();
+  /** Conexión abierta: es el momento de pedir sala. */
+  onOpen: () => void = () => {};
+  /** Ya estás en la sala (con el token para volver si se corta). */
+  onWelcome: (m: Extract<ServerMsg, { t: 'welcome' }>) => void = () => {};
+  onLobby: (m: LobbyMsg) => void = () => {};
+  onError: (reason: ErrorReason) => void = () => {};
   onRound: (m: RoundMsg) => void = () => {};
   onHumans: (humans: boolean[]) => void = () => {};
-  /** Se ha cerrado la conexión (o no se ha podido abrir). `full`: la sala estaba llena. */
-  onClose: (full: boolean) => void = () => {};
+  /** Se ha cerrado la conexión (o no se ha podido abrir). */
+  onClose: () => void = () => {};
   /** Último ping medido (ida y vuelta, en ms), o null si aún no hay. */
   ping: number | null = null;
   private ws: WebSocket;
   /** Número de la última entrada mandada. No se reinicia entre rondas: el servidor solo acepta números crecientes. */
   private seq = 0;
-  private full = false;
   private closed = false;
   private pingTimer = 0;
   /** Red lenta simulada (?online&retraso=…): un sentido para lo que sale y otro para lo que entra. */
@@ -40,12 +45,13 @@ export class OnlineClient {
     }
     this.ws.addEventListener('message', (e) => this.through(this.in, String(e.data), (d) => this.receive(d)));
     this.ws.addEventListener('open', () => {
+      this.onOpen();
       this.sendMsg({ t: 'ping', n: performance.now() });
       this.pingTimer = window.setInterval(() => this.sendMsg({ t: 'ping', n: performance.now() }), PING_EVERY);
     });
     this.ws.addEventListener('close', () => {
       clearInterval(this.pingTimer);
-      if (!this.closed) this.onClose(this.full);
+      if (!this.closed) this.onClose();
       this.closed = true;
     });
   }
@@ -73,13 +79,20 @@ export class OnlineClient {
       case 'pong':
         this.ping = Math.round(performance.now() - m.n);
         break;
-      case 'full':
-        this.full = true;
+      case 'welcome':
+        this.onWelcome(m);
+        break;
+      case 'lobby':
+        this.onLobby(m);
+        break;
+      case 'error':
+        this.onError(m.reason);
         break;
     }
   }
 
-  private sendMsg(msg: ClientMsg): void {
+  /** Manda un mensaje al servidor (pasando por la red lenta, si la hay). */
+  sendMsg(msg: ClientMsg): void {
     if (this.ws.readyState !== WebSocket.OPEN) return;
     this.through(this.out, JSON.stringify(msg), (d) => this.ws.send(d));
   }

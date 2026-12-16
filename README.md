@@ -13,18 +13,20 @@ Abre http://localhost:5173. `npm test` pasa los tests de la lógica y `npm run b
 
 ## En línea (prototipo, solo en local)
 
-Dos navegadores juegan la misma batalla, cada uno con su monstruo. Hacen falta dos terminales:
+Varias personas juegan la misma batalla, cada una desde su navegador. Hacen falta dos terminales:
 
 ```
 npm run server
 npm run dev
 ```
 
-Luego abre http://localhost:5173/?online en dos pestañas (o el botón «Probar en línea» del menú, que solo sale en desarrollo). La primera pestaña es el jugador 0, la segunda el 1, y los huecos los lleva la IA. Cada vez que entra alguien empieza una partida nueva para que todos salgan a la vez.
+Luego abre http://localhost:5173/?online (o el botón «Jugar en línea» del menú, que solo sale en desarrollo), escribe tu apodo y pulsa **Crear sala**. Sale un código de 4 letras (por ejemplo `KBZT`) y un botón para copiar el enlace de invitación (`/?sala=KBZT`). Los demás entran con el enlace o escribiendo el código.
 
-Opciones del servidor: `npm run server -- --players=2 --map=ice --time=60 --difficulty=hard --port=8787`. Con `--players=2` y dos pestañas no hay bots. Desde otro ordenador de la misma red: `http://IP-DEL-PC:5173/?online` (el cliente busca el servidor en la misma máquina que sirve la página, puerto 8787; o `?online=ws://IP:8787`).
+En la **sala de espera** cada uno elige su monstruo (dos personas no pueden llevar el mismo) y el anfitrión, el primero que entró, elige cuántos monstruos hay en total, a cuántas rondas, el tiempo y el mapa. Los huecos los lleva la IA. La partida empieza cuando todos han pulsado **¡Listo!** y, al acabar, todos vuelven a la sala. Si alguien se corta a mitad, la IA lleva su monstruo; al recargar la página (o volver con el mismo enlace en esa pestaña) recupera su sitio. Con la partida en marcha no puede entrar nadie nuevo.
 
-**Para grabar**: http://localhost:5173/grabar.html pone los dos jugadores lado a lado, 960×720 cada uno (1920×720 en total). Un solo teclado para los dos: WASD + espacio a la izquierda, flechas + Enter a la derecha. Con `grabar.html?ventanas` se abren en dos ventanas sueltas de 960×720. También vale abrir a mano `/?online&teclas=wasd` y `/?online&teclas=flechas`. Sin nadie al teclado (por ejemplo, grabando con Chrome headless): `grabar.html?auto&limpio` — cada pestaña la juega una IA que decide con su copia del estado y manda la entrada al servidor como si fuera una persona; `&limpio` quita el cartel de «Conectando…». Para un vídeo corto: `npm run server -- --players=4 --time=35 --difficulty=hard`.
+Opciones del servidor (lo que trae cada sala nueva): `npm run server -- --players=2 --map=ice --time=60 --rounds=2 --difficulty=hard --port=8787`. Desde otro ordenador de la misma red: `http://IP-DEL-PC:5173/?online` (el cliente busca el servidor en la misma máquina que sirve la página, puerto 8787; o `?online=ws://IP:8787`).
+
+**Para grabar**: http://localhost:5173/grabar.html pone los dos jugadores lado a lado, 960×720 cada uno (1920×720 en total). Un solo teclado para los dos: WASD + espacio a la izquierda, flechas + Enter a la derecha. Los dos entran solos en la sala `GRABA` y dicen «listo»; la partida empieza en cuanto están los dos. El que entra primero es el anfitrión y pone lo que diga la dirección: `grabar.html?jugadores=4&mapa=ice&tiempo=60&rondas=2` (y `&sala=OTRA` para otra sala). Con `grabar.html?ventanas` se abren en dos ventanas sueltas de 960×720. También vale abrir a mano `/?online&teclas=wasd` y `/?online&teclas=flechas`. Sin nadie al teclado (por ejemplo, grabando con Chrome headless): `grabar.html?auto&limpio`. Cada pestaña la juega una IA que decide con su copia del estado y manda la entrada al servidor como si fuera una persona; `&limpio` quita los carteles. Para un vídeo corto: `grabar.html?auto&limpio&jugadores=4&tiempo=60` con `npm run server -- --difficulty=hard`.
 
 **Red lenta simulada**: para probar cómo iría por internet sin salir del ordenador, añade `&retraso=150` (ida y vuelta en ms), `&jitter=20` (variación de cada mensaje, en ms) y `&perdida=2` (% de mensajes perdidos), por ejemplo `/?online&retraso=150&jitter=20&perdida=2` o `grabar.html?retraso=200`. El retraso lo pone el navegador, a lo que manda y a lo que recibe. El ping (ida y vuelta) sale en el marcador, al lado de la ronda. Tu monstruo se mueve, y tu bomba sale y suena, en cuanto pulsas gracias a la predicción del cliente; con `&prediccion=no` se quita, para comparar.
 

@@ -118,7 +118,7 @@ El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en l�
 **Lo que falta.**
 - **Predicción del cliente.** Ahora tu monstruo tarda en responder lo mismo que la red (ida y vuelta + 100 ms). Lo siguiente es moverlo ya en tu pantalla con la misma lógica y corregirlo cuando llegue la foto del servidor (*client-side prediction* y *reconciliation*). *Hecho: ver capítulo 2.*
 - **Latencia de verdad.** Probarlo con retraso y pérdida simulados (100-200 ms) antes de salir a internet, y medir el ping en pantalla. *Hecho: ver capítulo 2.*
-- **Salas.** Ahora hay una sola sala y entrar reinicia la partida. Faltan salas con código, apodos, elegir monstruo, sala de espera y «listo», y qué pasa si alguien se va a mitad (ahora lo coge la IA).
+- **Salas.** Ahora hay una sola sala y entrar reinicia la partida. Faltan salas con código, apodos, elegir monstruo, sala de espera y «listo», y qué pasa si alguien se va a mitad (ahora lo coge la IA). *Hecho: ver capítulo 3.*
 - **Fotos más ligeras.** Mandar solo lo que cambia (deltas) y en binario en vez de JSON.
 - **Despliegue.** Un servidor público con `wss://` (WebSocket seguro), ahora solo funciona en local. El juego sigue sin ser público.
 - **Detalles.** En línea la pausa no para la partida (solo deja quieto a tu monstruo); el sonido de la segunda ventana de `grabar.html` solo se activa al hacer clic en ella.
@@ -157,4 +157,25 @@ El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en l�
 - **Patadas y lanzamientos.** Si pateas o lanzas una bomba, se ve rodar o volar cuando llega la foto: esas no se predicen todavía.
 - **Presente y pasado mezclados.** Tú vas por delante del resto de la partida: ves las llamas un poco tarde respecto a ti. Una llama que en tu pantalla aún no te ha tocado puede matarte en el servidor.
 - **Medirlo por internet de verdad**, cuando haya despliegue.
-- **Salas**, **fotos más ligeras** y **despliegue** siguen pendientes del capítulo 1.
+- **Fotos más ligeras** y **despliegue** siguen pendientes del capítulo 1. Las salas, en el capítulo 3.
+
+### Capítulo 3 (en curso) · Salas con código
+
+**Qué hay.** Ya no hay una sola partida: cada uno crea su sala y le sale un código de 4 letras (`KBZT`) para invitar. En la sala de espera cada persona pone su apodo y elige monstruo, el anfitrión elige mapa, tiempo, rondas y cuántos monstruos hay, y la partida empieza cuando todos dicen «listo». Al acabar, todos vuelven a la sala. Si alguien se corta a mitad, la IA lleva su monstruo hasta que vuelve.
+
+**Cómo funciona.**
+- **Un vestíbulo y muchas salas.** El servidor tiene un vestíbulo (`server/lobby.ts`) que, según el código, manda cada conexión a su sala (`server/room.ts`). Cada sala es como el servidor de antes: su partida, sus fotos y sus entradas. Las salas que se quedan vacías se cierran al minuto (el margen es para poder recargar).
+- **Códigos sin letras que se confunden.** Se eligen entre 23 letras, sin I, L ni O, para que nadie dude entre una I y una L o entre una O y un cero al dictarlo.
+- **Dos fases.** La sala está esperando o jugando. Mientras espera, solo cambian los apodos, los monstruos, los «listo» y lo que elige el anfitrión, y cada cambio se manda a todos. Cuando todos están listos, las personas pasan a ser los primeros monstruos de la partida y la IA se queda con los monstruos que nadie ha cogido.
+- **Volver con un token.** Al entrar, el servidor te da un token secreto que la pestaña guarda (en `sessionStorage`). Si se corta y vuelves a la misma sala con él, recuperas tu monstruo a mitad de ronda. Sin token, con la partida en marcha, no se entra.
+- **La dirección es la sala.** Al entrar, la página pasa a ser `/?sala=KBZT`: recargar te devuelve a tu sitio, y ese mismo enlace es el de invitar.
+
+**Lo que he aprendido.**
+- La partida no ha cambiado nada: la sala de antes se ha convertido en «una sala de muchas» y lo nuevo está alrededor (quién entra, cuándo empieza, cuándo se acaba). Separar la sala de la red al principio vuelve a salir rentable: el vestíbulo también se prueba entero sin abrir un solo puerto.
+- Con salas aparece la pregunta de quién eres. Hasta ahora eras «el que tiene esta conexión»; si se corta, eres otro. El token es lo que hace que sigas siendo tú.
+- En la prueba, recargar las dos pestañas a mitad de ronda las devolvió a su monstruo sin cortar la partida.
+
+**Lo que falta.**
+- **Entrar a mitad.** Con la partida en marcha no se puede entrar (ni mirar): habría que poder esperar en la sala a la siguiente partida, o verla como espectador.
+- **Echar a alguien o pasar el anfitrión.** Si el anfitrión se va, lo es el siguiente que entró, pero no se puede elegir.
+- **Salas públicas.** Ahora solo se entra con código: no hay una lista de salas abiertas.

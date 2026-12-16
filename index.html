@@ -90,7 +90,7 @@
       <p class="help keys">Flechas o WASD para moverte · Espacio para poner bomba · Esc para pausar · F pantalla completa</p>
       <p class="help">Con el guante, pulsa bomba dos veces para lanzarla. La calavera trae una maldición… y se contagia.</p>
       <button id="demo" class="link" type="button">Ver una demostración</button>
-      <button id="online" class="link" type="button" hidden>Probar en línea (servidor local)</button>
+      <button id="online" class="link" type="button" hidden>Jugar en línea (servidor local)</button>
       <p class="signature">
         <a href="https://bellit.github.io/" target="_blank" rel="noopener noreferrer" title="Web de DBellido (se abre en otra pestaña)">
           <svg viewBox="-1 -3 13 13" shape-rendering="crispEdges" aria-hidden="true">
@@ -123,6 +123,59 @@
       <div id="result-actions" class="actions"></div>
     </section>
 
+    <section id="online-screen" class="screen" hidden aria-labelledby="online-title">
+      <h2 id="online-title">Jugar en línea</h2>
+      <form id="online-form" class="panel-form" novalidate>
+        <label class="wide">Tu apodo
+          <input id="online-name" name="name" type="text" maxlength="12" autocomplete="nickname" spellcheck="false" />
+        </label>
+        <button id="online-create" class="primary" type="submit">Crear sala</button>
+        <p class="wide or">o entra en la de un amigo</p>
+        <label>Código de la sala
+          <input id="online-code" name="code" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+        </label>
+        <button id="online-join" class="join" type="button">Unirse</button>
+        <p id="online-error" class="wide form-error" role="alert"></p>
+      </form>
+      <button id="online-back" class="link" type="button">Volver al menú</button>
+    </section>
+    <section id="room-screen" class="screen" hidden aria-labelledby="room-title">
+      <p id="room-winner" class="room-winner" hidden></p>
+      <h2 id="room-title">Sala <span id="room-code" class="room-code"></span></h2>
+      <button id="room-copy" class="link" type="button">Copiar enlace para invitar</button>
+      <div class="panel-form">
+        <ul id="room-members" class="wide room-members" aria-label="Personas en la sala"></ul>
+        <fieldset class="wide picker">
+          <legend>Tu monstruo</legend>
+          <div id="room-skins" class="skin-options"></div>
+        </fieldset>
+        <label>Monstruos en total
+          <select id="room-players">
+            <option>2</option><option>3</option><option>4</option><option>5</option>
+            <option>6</option><option>7</option><option>8</option>
+          </select>
+        </label>
+        <label>Partida
+          <select id="room-rounds">
+            <option value="1">Una ronda</option>
+            <option value="2">Al mejor de 3</option>
+            <option value="3">Al mejor de 5</option>
+          </select>
+        </label>
+        <label>Tiempo por ronda
+          <select id="room-time">
+            <option value="60">1:00</option><option value="90">1:30</option>
+            <option value="120">2:00</option><option value="180">3:00</option>
+          </select>
+        </label>
+        <label>Mapa
+          <select id="room-map"></select>
+        </label>
+        <p id="room-note" class="wide room-note"></p>
+        <button id="room-ready" class="primary" type="button" aria-pressed="false">¡Listo!</button>
+      </div>
+      <button id="room-leave" class="link" type="button">Salir de la sala</button>
+    </section>
     <div id="touch" hidden>
       <div id="touch-pad" aria-label="Mover"><div id="touch-knob"></div></div>
       <button id="touch-bomb" type="button" aria-label="Poner bomba">💣</button>
