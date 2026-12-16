@@ -123,7 +123,7 @@ El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en l�
 - **Despliegue.** Un servidor público con `wss://` (WebSocket seguro), ahora solo funciona en local. El juego sigue sin ser público.
 - **Detalles.** En línea la pausa no para la partida (solo deja quieto a tu monstruo); el sonido de la segunda ventana de `grabar.html` solo se activa al hacer clic en ella.
 
-### Capítulo 2 (en curso) · Internet, sin salir de casa
+### Capítulo 2 · Internet, sin salir de casa (diciembre de 2026)
 
 **Qué hay.** Una red lenta de mentira para ver cómo iría el juego por internet: `?online&retraso=150&jitter=20&perdida=2` (también en `grabar.html`). El marcador enseña el ping de verdad, medido cada segundo. Y con eso a la vista, la **predicción del cliente**: tu monstruo se mueve en cuanto pulsas, aunque haya 800 ms de red. Con `&prediccion=no` se quita, para comparar en el vídeo.
 
@@ -143,14 +143,18 @@ El objetivo declarado de Boom Monsters es aprender a hacer un multijugador en l�
 - Con predicción, con 800 ms de retraso tu monstruo arranca en cuanto pulsas: en la prueba, a los 50 ms ya se había movido. Con 150 ms, *jitter* de 30 y 3 % de pérdidas, en 300 fotos no hubo que corregir ni una vez: como el servidor espera tu entrada en vez de inventarla, la predicción acierta siempre que nada de fuera te toque.
 - Hacer que el servidor espere en vez de adivinar es la clave para que la predicción cuadre. El precio lo pagan los demás: cuando tu red da un tirón, te ven a saltos.
 
-**Lo que falta.**
-- **Tus bombas, al momento.** Tu monstruo va en el presente, pero tu bomba aparece cuando llega la foto (ida y vuelta + 100 ms después) y en el sitio donde la pusiste, que ya has dejado atrás. Habría que predecir también tu bomba, o al menos su sonido. *Hecho: ver más abajo.*
-- **Patadas y lanzamientos.** Si pateas o lanzas una bomba, se ve rodar o volar cuando llega la foto: esas no se predicen todavía.
-
 **Tus bombas, también al momento.**
 - Tu copia de la partida ya ponía la bomba al predecir (la misma lógica la pone). Faltaba enseñarla: las bombas tuyas quietas que hay en tu copia y que la foto del pasado aún no tiene se añaden al dibujo. Si el servidor no la pone (por ejemplo, porque ya no te quedaban), desaparece sola con la siguiente foto.
 - El sonido suena al pulsar. Cuando la bomba llega en una foto, su sonido no se repite: cada bomba predicha se «gasta» una vez al confirmarla.
 - La mecha de tus bombas también corre en tu copia, para que la bomba palpite igual que las demás. Explotar, explota solo en el servidor.
 - En la prueba con 800 ms de retraso, el sonido salió a los 10 ms de pulsar y la bomba ya se veía antes de que llegara ninguna foto con ella.
+
+**Para grabarlo (antes y después).** Con `npm run server -- --players=2` y `npm run dev`:
+- Antes: http://localhost:5173/grabar.html?retraso=200&prediccion=no
+- Después: http://localhost:5173/grabar.html?retraso=200
+
+**Lo que falta.**
+- **Patadas y lanzamientos.** Si pateas o lanzas una bomba, se ve rodar o volar cuando llega la foto: esas no se predicen todavía.
 - **Presente y pasado mezclados.** Tú vas por delante del resto de la partida: ves las llamas un poco tarde respecto a ti. Una llama que en tu pantalla aún no te ha tocado puede matarte en el servidor.
 - **Medirlo por internet de verdad**, cuando haya despliegue.
+- **Salas**, **fotos más ligeras** y **despliegue** siguen pendientes del capítulo 1.
